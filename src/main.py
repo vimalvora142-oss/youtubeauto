@@ -150,6 +150,9 @@ def run_pipeline() -> None:
         finally:
             shutil.rmtree(job_dir, ignore_errors=True)
 
+    if uploaded_count == 0:
+        raise RuntimeError("Pipeline finished with 0 Shorts uploaded. Check Logs tab for details.")
+
 
 if __name__ == "__main__":
     run_pipeline()

@@ -54,7 +54,10 @@ def fetch_video_info_and_transcript(
         str(info_prefix),
         video_url,
     ]
-    subprocess.run(info_cmd, check=True)
+    res = subprocess.run(info_cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        err_tail = (res.stderr or res.stdout or "").strip()[-350:]
+        raise RuntimeError(f"yt-dlp info failed ({res.returncode}): {err_tail}")
 
     info_json_path = Path(f"{info_prefix}.info.json")
     info = json.loads(info_json_path.read_text(encoding="utf-8"))

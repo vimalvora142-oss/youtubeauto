@@ -45,7 +45,10 @@ def download_clip_segment(
             video_url,
         ]
     )
-    subprocess.run(cmd, check=True)
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        err_tail = (res.stderr or res.stdout or "").strip()[-350:]
+        raise RuntimeError(f"yt-dlp download failed ({res.returncode}): {err_tail}")
     return output_mp4
 
 
