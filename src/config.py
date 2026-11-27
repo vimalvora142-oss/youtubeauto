@@ -1,0 +1,105 @@
+"""Central configuration loader from environment variables and Google Sheet Config tab."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+ASSETS_DIR = BASE_DIR / "assets"
+FONTS_DIR = ASSETS_DIR / "fonts"
+SFX_DIR = ASSETS_DIR / "sfx"
+MEMES_DIR = ASSETS_DIR / "memes"
+WORK_DIR = BASE_DIR / "work"
+
+
+@dataclass
+class Settings:
+    google_sheet_id: str
+    service_account_info: dict[str, Any]
+    gemini_api_key: str
+    youtube_client_id: str
+    youtube_client_secret: str
+    youtube_refresh_token: str
+    giphy_api_key: str = ""
+    youtube_cookies_txt: str = ""
+
+    # Runtime settings (overridden by Google Sheet Config tab)
+    search_queries: list[str] = field(
+        default_factory=lambda: [
+            "hindi podcast funny moments",
+            "indian gaming funny moments",
+            "trending podcast clips hindi",
+        ]
+    )
+    target_channel_ids: list[str] = field(default_factory=list)
+    shorts_per_run: int = 1
+    clip_duration_sec: int = 30
+    min_source_duration_sec: int = 180
+    min_view_count: int = 50000
+    font_name: str = "Bangers"
+    privacy_status: str = "public"
+    whisper_model: str = "small"
+    region_code: str = "IN"
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        load_dotenv(BASE_DIR / ".env")
+        raw_sa = os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
+        sa_info: dict[str, Any] = {}
+        if raw_sa:
+            if raw_sa.startswith("{"):
+                sa_info = json.loads(raw_sa)
+            elif Path(raw_sa).exists():
+                sa_info = json.loads(Path(raw_sa).read_text(encoding="utf-8"))
+            else:
+                raise ValueError(
+                    "GOOGLE_SERVICE_ACCOUNT_JSON must be valid JSON string or an existing file path."
+                )
+
+        return cls(
+            google_sheet_id=os.getenv("GOOGLE_SHEET_ID", "").strip(),
+            service_account_info=sa_info,
+            gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+            youtube_client_id=os.getenv("YOUTUBE_CLIENT_ID", "").strip(),
+            youtube_client_secret=os.getenv("YOUTUBE_CLIENT_SECRET", "").strip(),
+            youtube_refresh_token=os.getenv("YOUTUBE_REFRESH_TOKEN", "").strip(),
+            giphy_api_key=os.getenv("GIPHY_API_KEY", "").strip(),
+            youtube_cookies_txt=os.getenv("YOUTUBE_COOKIES_TXT", "").strip(),
+        )
+
+    def apply_sheet_config(self, config: dict[str, str]) -> None:
+        """Override runtime settings from key-value pairs stored in the Google Sheet Config tab."""
+        if queries := config.get("search_queries", "").strip():
+            self.search_queries = [q.strip() for q in queries.split(",") if q.strip()]
+        if channels := config.get("target_channel_ids", "").strip():
+            self.target_channel_ids = [c.strip() for c in channels.split(",") if c.strip()]
+        if val := config.get("shorts_per_run", "").strip():
+            self.shorts_per_run = max(1, int(val))
+        if val := config.get("clip_duration_sec", "").strip():
+            self.clip_duration_sec = max(15, min(58, int(val)))
+        if val := config.get("min_source_duration_sec", "").strip():
+            self.min_source_duration_sec = max(60, int(val))
+        if val := config.get("min_view_count", "").strip():
+            self.min_view_count = max(0, int(val))
+        if val := config.get("font_name", "").strip():
+            self.font_name = val
+        if val := config.get("privacy_status", "").strip().lower():
+            if val in {"private", "unlisted", "public"}:
+                self.privacy_status = val
+        if val := config.get("whisper_model", "").strip():
+            self.whisper_model = val
+        if val := config.get("region_code", "").strip():
+            self.region_code = val.upper()
+
+    def ensure_dirs(self) -> None:
+        for d in (ASSETS_DIR, FONTS_DIR, SFX_DIR, MEMES_DIR, WORK_DIR):
+            d.mkdir(parents=True, exist_ok=True)
+        local_ffmpeg_dir = BASE_DIR / "tools" / "ffmpeg"
+        if local_ffmpeg_dir.exists():
+            os.environ["PATH"] = f"{local_ffmpeg_dir}{os.pathsep}{os.environ.get('PATH', '')}"

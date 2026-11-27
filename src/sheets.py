@@ -1,0 +1,142 @@
+"""Google Sheets manager for configuration, zero-repeat video tracking, and logs."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+import gspread
+from google.oauth2.service_account import Credentials
+
+SCOPES = [
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/drive",
+]
+
+DEFAULT_CONFIG_ROWS = [
+    ["key", "value", "description"],
+    [
+        "search_queries",
+        "hindi podcast funny moments, indian gaming funny moments, trending podcast clips hindi",
+        "Comma-separated search topics for trending long videos",
+    ],
+    [
+        "target_channel_ids",
+        "",
+        "Optional comma-separated YouTube Channel IDs (e.g. UCxxxx) to pull highest-viewed videos from",
+    ],
+    ["shorts_per_run", "1", "Number of Shorts to create & upload per scheduled run"],
+    ["clip_duration_sec", "30", "Target Shorts clip duration in seconds (15-58)"],
+    ["min_source_duration_sec", "180", "Minimum source long-video length in seconds (180 = 3 mins)"],
+    ["min_view_count", "50000", "Minimum views on source video"],
+    ["font_name", "Bangers", "Subtitle font family name"],
+    ["privacy_status", "public", "YouTube upload privacy: private, unlisted, or public"],
+    ["whisper_model", "small", "Faster-Whisper model size: tiny, base, small, medium"],
+    ["region_code", "IN", "YouTube trending region code (e.g. IN, US)"],
+]
+
+USED_VIDEOS_HEADERS = [
+    "video_id",
+    "channel_title",
+    "source_title",
+    "source_url",
+    "clip_start_sec",
+    "clip_end_sec",
+    "short_title",
+    "status",
+    "short_url",
+    "processed_at_utc",
+]
+
+LOGS_HEADERS = ["timestamp_utc", "level", "message"]
+
+
+class SheetManager:
+    """Initializes and manages Config, Used_Videos, and Logs tabs in a Google Sheet."""
+
+    def __init__(self, sheet_id: str, service_account_info: dict[str, Any]) -> None:
+        if not sheet_id or not service_account_info:
+            raise ValueError("Both GOOGLE_SHEET_ID and GOOGLE_SERVICE_ACCOUNT_JSON are required.")
+        creds = Credentials.from_service_account_info(service_account_info, scopes=SCOPES)
+        client = gspread.authorize(creds)
+        self.spreadsheet = client.open_by_key(sheet_id)
+        self._ensure_tabs()
+
+    def _get_or_create_ws(self, title: str, rows: int = 1000, cols: int = 12) -> gspread.Worksheet:
+        try:
+            return self.spreadsheet.worksheet(title)
+        except gspread.WorksheetNotFound:
+            return self.spreadsheet.add_worksheet(title=title, rows=rows, cols=cols)
+
+    @staticmethod
+    def _is_ws_empty(ws: gspread.Worksheet) -> bool:
+        rows = ws.get_all_values()
+        return not any(any(cell.strip() for cell in row) for row in rows)
+
+    def _ensure_tabs(self) -> None:
+        self.config_ws = self._get_or_create_ws("Config", rows=100, cols=4)
+        if self._is_ws_empty(self.config_ws):
+            self.config_ws.update(values=DEFAULT_CONFIG_ROWS, range_name="A1")
+
+        self.used_ws = self._get_or_create_ws("Used_Videos", rows=2000, cols=10)
+        if self._is_ws_empty(self.used_ws):
+            self.used_ws.update(values=[USED_VIDEOS_HEADERS], range_name="A1")
+
+        self.logs_ws = self._get_or_create_ws("Logs", rows=2000, cols=3)
+        if self._is_ws_empty(self.logs_ws):
+            self.logs_ws.update(values=[LOGS_HEADERS], range_name="A1")
+
+        # Remove default empty Sheet1 if we created the structured tabs
+        for default_name in ("Sheet1", "sheet1"):
+            try:
+                ws = self.spreadsheet.worksheet(default_name)
+                if self._is_ws_empty(ws) and len(self.spreadsheet.worksheets()) > 1:
+                    self.spreadsheet.del_worksheet(ws)
+            except gspread.WorksheetNotFound:
+                pass
+
+    def load_config(self) -> dict[str, str]:
+        rows = self.config_ws.get_all_values()
+        config: dict[str, str] = {}
+        for row in rows[1:]:
+            if len(row) >= 2 and row[0].strip():
+                config[row[0].strip()] = row[1].strip()
+        return config
+
+    def get_used_video_ids(self) -> set[str]:
+        col_values = self.used_ws.col_values(1)
+        return {vid.strip() for vid in col_values[1:] if vid.strip()}
+
+    def record_video(
+        self,
+        *,
+        video_id: str,
+        channel_title: str,
+        source_title: str,
+        source_url: str,
+        clip_start_sec: float,
+        clip_end_sec: float,
+        short_title: str,
+        status: str,
+        short_url: str = "",
+    ) -> None:
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        self.used_ws.append_row(
+            [
+                video_id,
+                channel_title[:120],
+                source_title[:180],
+                source_url,
+                round(clip_start_sec, 2),
+                round(clip_end_sec, 2),
+                short_title[:120],
+                status,
+                short_url,
+                now,
+            ],
+            value_input_option="USER_ENTERED",
+        )
+
+    def log(self, level: str, message: str) -> None:
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        self.logs_ws.append_row([now, level.upper(), message[:500]], value_input_option="USER_ENTERED")
