@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -49,8 +50,17 @@ def build_youtube_client(settings: Settings) -> Any:
             "https://www.googleapis.com/auth/youtube.force-ssl",
         ],
     )
-    creds.refresh(Request())
-    return build("youtube", "v3", credentials=creds)
+    last_exc: Exception | None = None
+    for attempt in range(1, 4):
+        try:
+            creds.refresh(Request())
+            return build("youtube", "v3", credentials=creds)
+        except Exception as exc:
+            last_exc = exc
+            if attempt < 3:
+                time.sleep(3 * attempt)
+    assert last_exc is not None
+    raise last_exc
 
 
 def _fetch_video_details(youtube: Any, video_ids: list[str]) -> list[CandidateVideo]:

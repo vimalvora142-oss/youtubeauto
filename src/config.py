@@ -62,14 +62,17 @@ class Settings:
                     "GOOGLE_SERVICE_ACCOUNT_JSON must be valid JSON string or an existing file path."
                 )
 
+        def _clean_env(name: str) -> str:
+            return os.getenv(name, "").strip().strip("'\"")
+
         return cls(
-            google_sheet_id=os.getenv("GOOGLE_SHEET_ID", "").strip(),
+            google_sheet_id=_clean_env("GOOGLE_SHEET_ID"),
             service_account_info=sa_info,
-            gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
-            youtube_client_id=os.getenv("YOUTUBE_CLIENT_ID", "").strip(),
-            youtube_client_secret=os.getenv("YOUTUBE_CLIENT_SECRET", "").strip(),
-            youtube_refresh_token=os.getenv("YOUTUBE_REFRESH_TOKEN", "").strip(),
-            giphy_api_key=os.getenv("GIPHY_API_KEY", "").strip(),
+            gemini_api_key=_clean_env("GEMINI_API_KEY"),
+            youtube_client_id=_clean_env("YOUTUBE_CLIENT_ID"),
+            youtube_client_secret=_clean_env("YOUTUBE_CLIENT_SECRET"),
+            youtube_refresh_token=_clean_env("YOUTUBE_REFRESH_TOKEN"),
+            giphy_api_key=_clean_env("GIPHY_API_KEY"),
             youtube_cookies_txt=os.getenv("YOUTUBE_COOKIES_TXT", "").strip(),
         )
 
