@@ -21,6 +21,11 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
+      - name: Set up Deno (for yt-dlp YouTube EJS)
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
       - name: Install FFmpeg
         run: |
           sudo apt-get update

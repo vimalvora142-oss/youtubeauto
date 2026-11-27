@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from dotenv import load_dotenv
 
@@ -107,3 +108,22 @@ class Settings:
         local_ffmpeg_dir = BASE_DIR / "tools" / "ffmpeg"
         if local_ffmpeg_dir.exists():
             os.environ["PATH"] = f"{local_ffmpeg_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+
+
+def build_ytdlp_base_args(cookies_file: Optional[Path] = None) -> list[str]:
+    """Shared yt-dlp invocation with Deno/Node JS runtimes and EJS solver enabled."""
+    args = [
+        sys.executable,
+        "-m",
+        "yt_dlp",
+        "--no-warnings",
+        "--js-runtimes",
+        "deno",
+        "--js-runtimes",
+        "node",
+        "--remote-components",
+        "ejs:github",
+    ]
+    if cookies_file and cookies_file.exists():
+        args.extend(["--cookies", str(cookies_file)])
+    return args

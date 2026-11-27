@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from src.config import build_ytdlp_base_args
 from src.gemini_utils import generate_json_with_fallback
 
 
@@ -31,13 +31,6 @@ class ClipPlan:
     cues: list[CueEvent] = field(default_factory=list)
 
 
-def _ytdlp_base_args(cookies_file: Optional[Path]) -> list[str]:
-    args = [sys.executable, "-m", "yt_dlp", "--no-warnings"]
-    if cookies_file and cookies_file.exists():
-        args.extend(["--cookies", str(cookies_file)])
-    return args
-
-
 def fetch_video_info_and_transcript(
     video_url: str,
     work_dir: Path,
@@ -47,8 +40,9 @@ def fetch_video_info_and_transcript(
     info_prefix = work_dir / "source_info"
 
     # Step 1: Fetch info JSON & heatmap cleanly without hitting timedtext rate limits
-    info_cmd = _ytdlp_base_args(cookies_file) + [
+    info_cmd = build_ytdlp_base_args(cookies_file) + [
         "--skip-download",
+        "--ignore-no-formats-error",
         "--write-info-json",
         "-o",
         str(info_prefix),
@@ -63,8 +57,9 @@ def fetch_video_info_and_transcript(
     info = json.loads(info_json_path.read_text(encoding="utf-8"))
 
     # Step 2: Best-effort subtitle fetch (do not fail if timedtext returns 429)
-    sub_cmd = _ytdlp_base_args(cookies_file) + [
+    sub_cmd = build_ytdlp_base_args(cookies_file) + [
         "--skip-download",
+        "--ignore-no-formats-error",
         "--ignore-errors",
         "--sleep-subtitles",
         "2",

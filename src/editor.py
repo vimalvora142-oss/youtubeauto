@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import subprocess
-import sys
 from pathlib import Path
 from typing import Optional
 
 from PIL import Image, ImageDraw, ImageFont
 
 from src.analyzer import ClipPlan
-from src.config import FONTS_DIR
+from src.config import FONTS_DIR, build_ytdlp_base_args
 from src.subtitles import extract_word_timings, generate_ass_subtitles, romanize_words_exact
 
 
@@ -28,23 +27,18 @@ def download_clip_segment(
     cookies_file: Optional[Path] = None,
 ) -> Path:
     """Download the exact target segment cleanly using yt-dlp + ffmpeg."""
-    cmd = [sys.executable, "-m", "yt_dlp", "--no-warnings"]
-    if cookies_file and cookies_file.exists():
-        cmd.extend(["--cookies", str(cookies_file)])
-    cmd.extend(
-        [
-            "-f",
-            "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b",
-            "--merge-output-format",
-            "mp4",
-            "--download-sections",
-            f"*{start_sec}-{end_sec}",
-            "--force-keyframes-at-cuts",
-            "-o",
-            str(output_mp4),
-            video_url,
-        ]
-    )
+    cmd = build_ytdlp_base_args(cookies_file) + [
+        "-f",
+        "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*+ba/b",
+        "--merge-output-format",
+        "mp4",
+        "--download-sections",
+        f"*{start_sec}-{end_sec}",
+        "--force-keyframes-at-cuts",
+        "-o",
+        str(output_mp4),
+        video_url,
+    ]
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
         err_tail = (res.stderr or res.stdout or "").strip()[-350:]
