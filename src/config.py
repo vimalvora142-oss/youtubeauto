@@ -63,7 +63,8 @@ class Settings:
                 )
 
         def _clean_env(name: str) -> str:
-            return os.getenv(name, "").strip().strip("'\"")
+            raw = os.getenv(name, "").strip().strip("'\"")
+            return "".join(raw.split())
 
         return cls(
             google_sheet_id=_clean_env("GOOGLE_SHEET_ID"),

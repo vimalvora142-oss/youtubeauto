@@ -7,6 +7,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+import requests
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
@@ -38,17 +39,27 @@ def parse_iso8601_duration(duration_str: str) -> int:
 
 def build_youtube_client(settings: Settings) -> Any:
     """Build authenticated YouTube Data API v3 client using OAuth refresh token."""
+    scopes = [
+        "https://www.googleapis.com/auth/youtube.readonly",
+        "https://www.googleapis.com/auth/youtube.upload",
+        "https://www.googleapis.com/auth/youtube.force-ssl",
+    ]
+    cid = settings.youtube_client_id
+    csec = settings.youtube_client_secret
+    rtok = settings.youtube_refresh_token
+    print(
+        f"OAuth check: cid_len={len(cid)} csec_len={len(csec)} rtok_len={len(rtok)} "
+        f"cid_ok={cid.endswith('.apps.googleusercontent.com')} rtok_ok={rtok.startswith('1//')}",
+        flush=True,
+    )
+
     creds = Credentials(
         token=None,
-        refresh_token=settings.youtube_refresh_token,
+        refresh_token=rtok,
         token_uri="https://oauth2.googleapis.com/token",
-        client_id=settings.youtube_client_id,
-        client_secret=settings.youtube_client_secret,
-        scopes=[
-            "https://www.googleapis.com/auth/youtube.readonly",
-            "https://www.googleapis.com/auth/youtube.upload",
-            "https://www.googleapis.com/auth/youtube.force-ssl",
-        ],
+        client_id=cid,
+        client_secret=csec,
+        scopes=scopes,
     )
     last_exc: Exception | None = None
     for attempt in range(1, 4):
@@ -57,6 +68,32 @@ def build_youtube_client(settings: Settings) -> Any:
             return build("youtube", "v3", credentials=creds)
         except Exception as exc:
             last_exc = exc
+            # Fallback to direct token POST (without scope/reauth headers) in case google-auth hits internal_failure
+            try:
+                resp = requests.post(
+                    "https://oauth2.googleapis.com/token",
+                    data={
+                        "client_id": cid,
+                        "client_secret": csec,
+                        "refresh_token": rtok,
+                        "grant_type": "refresh_token",
+                    },
+                    timeout=20,
+                )
+                if resp.status_code == 200:
+                    token_data = resp.json()
+                    direct_creds = Credentials(
+                        token=token_data["access_token"],
+                        refresh_token=rtok,
+                        token_uri="https://oauth2.googleapis.com/token",
+                        client_id=cid,
+                        client_secret=csec,
+                        scopes=scopes,
+                    )
+                    return build("youtube", "v3", credentials=direct_creds)
+                print(f"Direct OAuth attempt {attempt} ({resp.status_code}): {resp.text}", flush=True)
+            except Exception as direct_exc:
+                print(f"Direct OAuth attempt {attempt} exception: {direct_exc}", flush=True)
             if attempt < 3:
                 time.sleep(3 * attempt)
     assert last_exc is not None
