@@ -51,11 +51,11 @@ def ensure_fonts() -> Path:
             except Exception:
                 continue
 
-    for candidate in ("Bangers-Regular.ttf", "Poppins-Black.ttf", "Montserrat-ExtraBold.ttf"):
+    for candidate in ("Poppins-Black.ttf", "Montserrat-ExtraBold.ttf", "Bangers-Regular.ttf"):
         p = FONTS_DIR / candidate
         if p.exists():
             return p
-    return FONTS_DIR / "Montserrat-ExtraBold.ttf"
+    return FONTS_DIR / "Poppins-Black.ttf"
 
 
 def ensure_starter_sfx() -> dict[str, Path]:

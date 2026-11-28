@@ -43,7 +43,8 @@ class Settings:
     clip_duration_sec: int = 30
     min_source_duration_sec: int = 180
     min_view_count: int = 50000
-    font_name: str = "Bangers"
+    max_video_age_days: int = 7
+    font_name: str = "Poppins Black"
     privacy_status: str = "public"
     whisper_model: str = "small"
     region_code: str = "IN"
@@ -92,6 +93,8 @@ class Settings:
             self.min_source_duration_sec = max(60, int(val))
         if val := config.get("min_view_count", "").strip():
             self.min_view_count = max(0, int(val))
+        if val := config.get("max_video_age_days", "").strip():
+            self.max_video_age_days = max(1, int(val))
         if val := config.get("font_name", "").strip():
             self.font_name = val
         if val := config.get("privacy_status", "").strip().lower():

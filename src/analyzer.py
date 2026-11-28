@@ -1,4 +1,4 @@
-"""Clip selection & viral metadata generator using yt-dlp metadata/heatmap + Gemini."""
+"""Clip selection & viral SEO metadata generator using yt-dlp metadata/heatmap + Gemini."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ class ClipPlan:
     description: str
     tags: list[str]
     thumbnail_hook: str
+    top_hook: str = ""
     cues: list[CueEvent] = field(default_factory=list)
 
 
@@ -113,6 +114,7 @@ def plan_viral_clip(
     *,
     gemini_api_key: str,
     video_title: str,
+    channel_title: str = "",
     duration_sec: int,
     target_clip_sec: int,
     info: dict[str, Any],
@@ -120,16 +122,17 @@ def plan_viral_clip(
     available_memes: list[str],
     available_sfx: list[str],
 ) -> ClipPlan:
-    """Use Gemini + YouTube Most Replayed heatmap + transcript to pick the best 30s clip."""
+    """Use Gemini + YouTube Most Replayed heatmap + transcript to pick the best viral Short clip."""
     peaks = _extract_heatmap_peaks(info)
-    # Trim transcript to avoid exceeding context while keeping full coverage
-    trimmed_transcript = transcript_lines[:600]
+    # Trim transcript to avoid exceeding context while keeping broad coverage
+    trimmed_transcript = transcript_lines[:650]
 
     prompt = f"""
-You are a viral YouTube Shorts editor.
+You are a top 0.1% viral YouTube Shorts producer & growth strategist.
 Source Video Title: {video_title}
+Source Channel: {channel_title or "Unknown Creator"}
 Total Duration: {duration_sec} seconds
-Target Clip Length: {target_clip_sec} seconds (must be between 24 and 35 seconds)
+Target Clip Length: {target_clip_sec} seconds (must be between 24 and 38 seconds)
 
 Most Replayed Heatmap Peaks (if available):
 {json.dumps(peaks)}
@@ -141,11 +144,18 @@ Timestamped Transcript (start/end in seconds):
 {json.dumps(trimmed_transcript, ensure_ascii=False)}
 
 Task:
-1. Pick the SINGLE most engaging, funny, shocking, or high-retention {target_clip_sec}-second clip from this video (stay within 0 to {duration_sec}).
-2. Provide a punchy viral YouTube Shorts title (under 75 chars, include #Shorts).
-3. Provide a short 2-line Hinglish/English description + 8 relevant hashtags.
-4. Provide a 2-4 word bold THUMBNAIL HOOK text in English characters (e.g. "HE SAID WHAT?!").
-5. Provide 2-3 meme sticker cues and 2-4 funny SFX cues using ONLY the available names above, with `offset_sec` relative to the clip start (between 1.0 and {target_clip_sec - 4}).
+1. Pick the SINGLE highest-retention {target_clip_sec}-second clip from this video (within 0 to {duration_sec}).
+   - The FIRST 2 SECONDS MUST contain an immediate attention-grabbing hook, shocking claim, or funny line.
+   - End cleanly right after the punchline or complete thought (do not cut mid-sentence).
+2. Provide `short_title`: A high-CTR curiosity-gap title (under 75 chars, natural Hinglish/English, include #Shorts).
+3. Provide `description`: A rich, structured YouTube Shorts description containing:
+   - 2 engaging lines explaining the viral moment + 1 comment-bait question for viewers.
+   - Credit line: "Credit / Source: {video_title} ({channel_title or 'Creator'})"
+   - 10-12 highly relevant niche + trending hashtags (starting with #Shorts #YouTubeShorts plus topic-specific hashtags).
+4. Provide `tags`: 15-18 targeted SEO keywords/phrases relevant to the topic, creator, and Indian/global Shorts audience.
+5. Provide `thumbnail_hook`: 2-4 bold English words (e.g. "HE EXPOSED IT!!").
+6. Provide `top_hook`: 3-6 punchy words in English/Hinglish (e.g. "PODCAST KA SABSE BADA SACH") for the top on-screen hook badge during the first 3.5 seconds.
+7. Provide 2-3 meme sticker cues and 2-4 SFX cues using ONLY the available names above, with `offset_sec` relative to clip start (between 1.2 and {target_clip_sec - 4}).
 
 Return ONLY valid JSON matching this schema:
 {{
@@ -153,8 +163,9 @@ Return ONLY valid JSON matching this schema:
   "end_sec": 150.0,
   "short_title": "...",
   "description": "...",
-  "tags": ["shorts", "podcast", "funny"],
+  "tags": ["shorts", "podcast", "trending"],
   "thumbnail_hook": "NO WAY!!",
+  "top_hook": "WAIT FOR THE END",
   "cues": [
     {{"offset_sec": 4.5, "kind": "sfx", "name": "pop"}},
     {{"offset_sec": 12.0, "kind": "meme", "name": "shocked"}},
@@ -184,14 +195,18 @@ Return ONLY valid JSON matching this schema:
 
     title = str(data.get("short_title", video_title[:65])).strip()
     if "#shorts" not in title.lower():
-        title = f"{title[:65]} #Shorts"
+        title = f"{title[:88]} #Shorts"
+
+    thumb_hook = str(data.get("thumbnail_hook", "WAIT FOR IT")).strip().upper()[:32]
+    top_hook = str(data.get("top_hook", thumb_hook)).strip().upper()[:44]
 
     return ClipPlan(
         start_sec=round(start_sec, 2),
         end_sec=round(end_sec, 2),
         short_title=title[:100],
         description=str(data.get("description", "")).strip(),
-        tags=[re.sub(r"[^a-zA-Z0-9_ ]", "", str(t)) for t in data.get("tags", [])][:15],
-        thumbnail_hook=str(data.get("thumbnail_hook", "WAIT FOR IT")).upper()[:32],
+        tags=[re.sub(r"[^a-zA-Z0-9_ ]", "", str(t)).strip() for t in data.get("tags", []) if str(t).strip()][:20],
+        thumbnail_hook=thumb_hook,
+        top_hook=top_hook,
         cues=cues,
     )

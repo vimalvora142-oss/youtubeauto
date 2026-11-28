@@ -21,10 +21,13 @@ def upload_short(
 ) -> tuple[str, str]:
     """Upload MP4 Short to YouTube and attach custom thumbnail if allowed by channel."""
     merged_tags = list(dict.fromkeys(["Shorts", "YouTubeShorts", *tags]))[:20]
+    clean_desc = description.strip()
+    if "#shorts" not in clean_desc.lower():
+        clean_desc = f"{clean_desc}\n\n#Shorts #YouTubeShorts #Trending".strip()
     body = {
         "snippet": {
             "title": title[:100],
-            "description": f"{description}\n\n#Shorts #Viral #Trending".strip()[:4500],
+            "description": clean_desc[:4500],
             "tags": merged_tags,
             "categoryId": "24",  # Entertainment
         },

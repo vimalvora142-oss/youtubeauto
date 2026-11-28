@@ -56,6 +56,7 @@ def run_pipeline() -> None:
             plan = plan_viral_clip(
                 gemini_api_key=settings.gemini_api_key,
                 video_title=candidate.title,
+                channel_title=candidate.channel_title,
                 duration_sec=candidate.duration_sec,
                 target_clip_sec=settings.clip_duration_sec,
                 info=info,

@@ -1,10 +1,11 @@
-"""Discover trending and high-view long YouTube videos while avoiding repeats."""
+"""Discover latest, highest-velocity trending long YouTube videos while avoiding repeats."""
 
 from __future__ import annotations
 
 import re
 import time
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import requests
@@ -25,6 +26,9 @@ class CandidateVideo:
     duration_sec: int
     view_count: int
     url: str
+    published_at: str = ""
+    age_hours: float = 24.0
+    trending_score: float = 0.0
 
 
 def parse_iso8601_duration(duration_str: str) -> int:
@@ -35,6 +39,29 @@ def parse_iso8601_duration(duration_str: str) -> int:
     minutes = int(match.group(2) or 0)
     seconds = int(match.group(3) or 0)
     return hours * 3600 + minutes * 60 + seconds
+
+
+def compute_age_hours(published_at: str, now_utc: datetime | None = None) -> float:
+    """Return age in hours from ISO-8601 timestamp (minimum 1.0h to avoid div-by-zero)."""
+    if not published_at:
+        return 24.0 * 30.0
+    try:
+        dt = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
+        ref = now_utc or datetime.now(timezone.utc)
+        hours = (ref - dt).total_seconds() / 3600.0
+        return max(1.0, hours)
+    except Exception:
+        return 24.0 * 30.0
+
+
+def compute_trending_score(
+    view_count: int,
+    age_hours: float,
+    is_most_popular: bool = False,
+) -> float:
+    """Rank freshly uploaded, rapidly growing videos higher than stale old videos."""
+    velocity = view_count / (max(age_hours, 1.0) ** 0.72)
+    return velocity * (1.5 if is_most_popular else 1.0)
 
 
 def build_youtube_client(settings: Settings) -> Any:
@@ -100,9 +127,14 @@ def build_youtube_client(settings: Settings) -> Any:
     raise last_exc
 
 
-def _fetch_video_details(youtube: Any, video_ids: list[str]) -> list[CandidateVideo]:
+def _fetch_video_details(
+    youtube: Any,
+    video_ids: list[str],
+    trending_ids: set[str],
+) -> list[CandidateVideo]:
     if not video_ids:
         return []
+    now_utc = datetime.now(timezone.utc)
     candidates: list[CandidateVideo] = []
     # YouTube videos.list accepts up to 50 IDs per call
     for idx in range(0, len(video_ids), 50):
@@ -111,8 +143,14 @@ def _fetch_video_details(youtube: Any, video_ids: list[str]) -> list[CandidateVi
         for item in resp.get("items", []):
             vid = item["id"]
             snippet = item.get("snippet", {})
+            # Skip live streams or upcoming premieres
+            if snippet.get("liveBroadcastContent", "none") != "none":
+                continue
             duration_sec = parse_iso8601_duration(item.get("contentDetails", {}).get("duration", ""))
             view_count = int(item.get("statistics", {}).get("viewCount", 0))
+            published_at = snippet.get("publishedAt", "")
+            age_hours = compute_age_hours(published_at, now_utc)
+            score = compute_trending_score(view_count, age_hours, is_most_popular=(vid in trending_ids))
             candidates.append(
                 CandidateVideo(
                     video_id=vid,
@@ -121,6 +159,9 @@ def _fetch_video_details(youtube: Any, video_ids: list[str]) -> list[CandidateVi
                     duration_sec=duration_sec,
                     view_count=view_count,
                     url=f"https://www.youtube.com/watch?v={vid}",
+                    published_at=published_at,
+                    age_hours=age_hours,
+                    trending_score=score,
                 )
             )
     return candidates
@@ -131,76 +172,95 @@ def discover_candidate_videos(
     settings: Settings,
     used_video_ids: set[str],
 ) -> list[CandidateVideo]:
-    """Find top trending/high-view long videos not yet present in Used_Videos."""
+    """Find latest, highest-velocity trending long videos not yet present in Used_Videos."""
     discovered_ids: list[str] = []
+    trending_ids: set[str] = set()
+    now_utc = datetime.now(timezone.utc)
+    published_after_window = (now_utc - timedelta(days=settings.max_video_age_days)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+    published_after_fresh = (now_utc - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    # 1. Target specific high-view channels if configured in Google Sheet
+    def _add_vid(vid: str | None, *, is_trending: bool = False) -> None:
+        if not vid or vid in used_video_ids:
+            return
+        if is_trending:
+            trending_ids.add(vid)
+        if vid not in discovered_ids:
+            discovered_ids.append(vid)
+
+    # 1. Live YouTube Trending chart (mostPopular) across overall + top viral categories
+    for category_id in ("", "24", "22", "20", "23", "28"):
+        try:
+            kwargs: dict[str, Any] = {
+                "part": "id",
+                "chart": "mostPopular",
+                "regionCode": settings.region_code,
+                "maxResults": 20,
+            }
+            if category_id:
+                kwargs["videoCategoryId"] = category_id
+            resp = youtube.videos().list(**kwargs).execute()
+            for item in resp.get("items", []):
+                _add_vid(item.get("id"), is_trending=True)
+        except Exception:
+            continue
+
+    # 2. Target specific channels if configured in Google Sheet (latest uploads first)
     for channel_id in settings.target_channel_ids:
-        resp = (
-            youtube.search()
-            .list(
-                part="id",
-                channelId=channel_id,
-                type="video",
-                videoDuration="long",
-                order="viewCount",
-                maxResults=15,
-            )
-            .execute()
-        )
-        for item in resp.get("items", []):
-            vid = item.get("id", {}).get("videoId")
-            if vid and vid not in used_video_ids and vid not in discovered_ids:
-                discovered_ids.append(vid)
-
-    # 2. Search queries from Google Sheet (podcasts, gaming, etc.) ordered by viewCount
-    for query in settings.search_queries:
-        resp = (
-            youtube.search()
-            .list(
-                part="id",
-                q=query,
-                type="video",
-                order="viewCount",
-                regionCode=settings.region_code,
-                maxResults=15,
-            )
-            .execute()
-        )
-        for item in resp.get("items", []):
-            vid = item.get("id", {}).get("videoId")
-            if vid and vid not in used_video_ids and vid not in discovered_ids:
-                discovered_ids.append(vid)
-
-    # 3. Also pull current trending chart (mostPopular) for Gaming / Entertainment / Podcasts
-    for category_id in ("20", "24", "22"):  # Gaming, Entertainment, People & Blogs
         try:
             resp = (
-                youtube.videos()
+                youtube.search()
                 .list(
                     part="id",
-                    chart="mostPopular",
-                    regionCode=settings.region_code,
-                    videoCategoryId=category_id,
+                    channelId=channel_id,
+                    type="video",
+                    order="date",
                     maxResults=15,
                 )
                 .execute()
             )
             for item in resp.get("items", []):
-                vid = item.get("id")
-                if vid and vid not in used_video_ids and vid not in discovered_ids:
-                    discovered_ids.append(vid)
+                _add_vid(item.get("id", {}).get("videoId"))
         except Exception:
             continue
 
-    detailed = _fetch_video_details(youtube, discovered_ids)
-    filtered = [
+    # 3. Recent high-velocity search queries (last N days by viewCount + last 48h fresh)
+    for query in settings.search_queries:
+        for after_ts, order_by in (
+            (published_after_window, "viewCount"),
+            (published_after_fresh, "relevance"),
+        ):
+            try:
+                resp = (
+                    youtube.search()
+                    .list(
+                        part="id",
+                        q=query,
+                        type="video",
+                        order=order_by,
+                        publishedAfter=after_ts,
+                        regionCode=settings.region_code,
+                        maxResults=15,
+                    )
+                    .execute()
+                )
+                for item in resp.get("items", []):
+                    _add_vid(item.get("id", {}).get("videoId"))
+            except Exception:
+                continue
+
+    detailed = _fetch_video_details(youtube, discovered_ids, trending_ids)
+    eligible = [
         c
         for c in detailed
         if c.video_id not in used_video_ids
         and c.duration_sec >= settings.min_source_duration_sec
         and c.view_count >= settings.min_view_count
     ]
-    # Rank by highest views first
-    filtered.sort(key=lambda c: c.view_count, reverse=True)
-    return filtered
+
+    max_age_hours = settings.max_video_age_days * 24.0
+    fresh_only = [c for c in eligible if c.age_hours <= max_age_hours]
+    ranked = fresh_only if fresh_only else eligible
+    ranked.sort(key=lambda c: c.trending_score, reverse=True)
+    return ranked

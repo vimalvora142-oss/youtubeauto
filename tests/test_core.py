@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from src.config import Settings
-from src.discover import parse_iso8601_duration
+from src.discover import compute_age_hours, compute_trending_score, parse_iso8601_duration
+from src.framing import choose_shot_framing_mode, compute_clamped_crop_x, expand_face_to_person_box
 from src.subtitles import WordTiming, format_ass_time, generate_ass_subtitles
 
 
@@ -17,6 +19,18 @@ class CorePipelineTests(unittest.TestCase):
         self.assertEqual(parse_iso8601_duration("PT15M"), 900)
         self.assertEqual(parse_iso8601_duration("PT45S"), 45)
         self.assertEqual(parse_iso8601_duration(""), 0)
+
+    def test_trending_velocity_favors_fresh_viral(self) -> None:
+        now = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+        fresh_ts = (now - timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        old_ts = (now - timedelta(days=180)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        fresh_age = compute_age_hours(fresh_ts, now)
+        old_age = compute_age_hours(old_ts, now)
+        self.assertAlmostEqual(fresh_age, 6.0, places=2)
+        self.assertGreater(
+            compute_trending_score(400_000, fresh_age, is_most_popular=True),
+            compute_trending_score(2_000_000, old_age, is_most_popular=False),
+        )
 
     def test_format_ass_time(self) -> None:
         self.assertEqual(format_ass_time(0.0), "0:00:00.00")
@@ -37,15 +51,34 @@ class CorePipelineTests(unittest.TestCase):
                 "search_queries": "podcast hindi, gaming clips",
                 "shorts_per_run": "2",
                 "clip_duration_sec": "30",
-                "font_name": "Bangers",
+                "max_video_age_days": "5",
+                "font_name": "Poppins Black",
                 "privacy_status": "public",
             }
         )
         self.assertEqual(s.search_queries, ["podcast hindi", "gaming clips"])
         self.assertEqual(s.shorts_per_run, 2)
         self.assertEqual(s.clip_duration_sec, 30)
-        self.assertEqual(s.font_name, "Bangers")
+        self.assertEqual(s.max_video_age_days, 5)
+        self.assertEqual(s.font_name, "Poppins Black")
         self.assertEqual(s.privacy_status, "public")
+
+    def test_smart_framing_decisions(self) -> None:
+        # Single speaker fits cleanly inside 9:16 tracked crop (crop_w = 608 on 1920x1080)
+        single = [expand_face_to_person_box(300, 200, 120, 120, 1920, 1080)]
+        self.assertEqual(choose_shot_framing_mode([single] * 10, 1920, 1080), "track_crop")
+
+        # Two speakers on opposite sides must switch to cinema_fit so neither gets cut
+        two_people = [
+            expand_face_to_person_box(220, 220, 120, 120, 1920, 1080),
+            expand_face_to_person_box(1520, 220, 120, 120, 1920, 1080),
+        ]
+        self.assertEqual(choose_shot_framing_mode([two_people] * 10, 1920, 1080), "cinema_fit")
+
+        # Clamped crop keeps subject completely inside [crop_x, crop_x + crop_w]
+        crop_x = compute_clamped_crop_x(120, 40, 320, 608, 1920)
+        self.assertGreaterEqual(40, crop_x)
+        self.assertLessEqual(320, crop_x + 608)
 
     def test_generate_ass_subtitles(self) -> None:
         words = [
@@ -59,14 +92,16 @@ class CorePipelineTests(unittest.TestCase):
             generate_ass_subtitles(
                 words=words,
                 clip_duration_sec=30.0,
-                font_name="Montserrat ExtraBold",
+                font_name="Poppins Black",
                 output_ass_path=out_ass,
+                top_hook="PODCAST KA SACH",
             )
             text = out_ass.read_text(encoding="utf-8")
-            self.assertIn("Montserrat ExtraBold", text)
+            self.assertIn("Poppins Black", text)
             self.assertIn("BHAI", text)
+            self.assertIn("PODCAST KA SACH", text)
             self.assertIn("SUBSCRIBE", text)
-            self.assertIn("0:00:26.80", text)
+            self.assertIn("0:00:27.00", text)
 
 
 if __name__ == "__main__":
