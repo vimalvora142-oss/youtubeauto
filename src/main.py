@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import shutil
+from datetime import datetime
 from pathlib import Path
 
 from src.analyzer import fetch_video_info_and_transcript, plan_viral_clip
@@ -10,7 +12,8 @@ from src.assets import fetch_giphy_meme, prepare_all_assets
 from src.config import MEMES_DIR, WORK_DIR, Settings
 from src.discover import build_youtube_client, discover_candidate_videos
 from src.editor import download_clip_segment, generate_thumbnail, render_final_short
-from src.sheets import SheetManager
+from src.scheduler import check_schedule_slot, mark_slot_done, sync_video_performance
+from src.sheets import IST, SheetManager
 from src.uploader import upload_short
 
 
@@ -21,6 +24,12 @@ def run_pipeline() -> None:
     sheets = SheetManager(settings.google_sheet_id, settings.service_account_info)
     settings.apply_sheet_config(sheets.load_config())
 
+    force_upload = os.getenv("FORCE_UPLOAD", "").strip().lower() in {"1", "true", "yes"}
+    decision = check_schedule_slot(sheets)
+    print(f"Scheduler: {decision.reason} | force={force_upload}", flush=True)
+    if not force_upload and not decision.should_run:
+        return
+
     cookies_file: Path | None = None
     if settings.youtube_cookies_txt:
         cookies_file = WORK_DIR / "cookies.txt"
@@ -28,12 +37,18 @@ def run_pipeline() -> None:
 
     font_path, sfx_map, meme_map = prepare_all_assets()
     youtube = build_youtube_client(settings)
-    used_ids = sheets.get_used_video_ids()
 
+    # Sync previous Shorts view stats so scheduler learns highest-view upload hours
+    try:
+        sync_video_performance(youtube, sheets)
+    except Exception as exc:
+        print(f"View performance sync skipped: {exc}", flush=True)
+
+    used_ids = sheets.get_used_video_ids()
     candidates = discover_candidate_videos(youtube, settings, used_ids)
-    print(f"Discovered {len(candidates)} candidate videos.", flush=True)
+    print(f"Discovered {len(candidates)} candidate videos in niche '{settings.niche_focus}'.", flush=True)
     if not candidates:
-        sheets.log("WARNING", "No new candidate videos found matching Config criteria.")
+        sheets.log("WARNING", f"No new candidate videos found in niche: {settings.niche_focus}")
         return
 
     uploaded_count = 0
@@ -67,7 +82,6 @@ def run_pipeline() -> None:
             )
             print(f"Planned clip {plan.start_sec}s-{plan.end_sec}s: {plan.short_title}", flush=True)
 
-            # Optionally enrich with GIPHY meme if configured
             if settings.giphy_api_key:
                 for cue in plan.cues:
                     if cue.kind == "meme" and cue.name not in meme_map:
@@ -120,6 +134,7 @@ def run_pipeline() -> None:
             )
             print(f"Uploaded Short: {short_url}", flush=True)
 
+            now_ist = datetime.now(IST)
             sheets.record_video(
                 video_id=candidate.video_id,
                 channel_title=candidate.channel_title,
@@ -130,8 +145,15 @@ def run_pipeline() -> None:
                 short_title=plan.short_title,
                 status="UPLOADED",
                 short_url=short_url,
+                upload_hour_ist=now_ist.hour,
             )
-            sheets.log("INFO", f"Uploaded Short {short_url} from {candidate.video_id}")
+            if decision.slot_number in {1, 2}:
+                mark_slot_done(sheets, decision.slot_number, now_ist)
+
+            sheets.log(
+                "INFO",
+                f"Uploaded Short {short_url} (slot={decision.slot_number or 'manual'}, hour_ist={now_ist.hour}) from {candidate.video_id}",
+            )
             uploaded_count += 1
             consecutive_failures = 0
         except Exception as exc:

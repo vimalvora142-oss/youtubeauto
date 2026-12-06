@@ -150,10 +150,12 @@ Task:
    - The FIRST 2 SECONDS MUST contain an immediate curiosity hook or shocking fact.
    - End cleanly right after the punchline or key takeaway (never cut mid-sentence).
 2. Provide `short_title`: A high-CTR curiosity-gap title for {niche_focus} viewers (under 75 chars, natural Hinglish/English, include #Shorts).
-3. Provide `description`: A rich, structured YouTube Shorts description containing:
-   - 2 engaging lines explaining the mind-blowing tech/AI/science takeaway + 1 comment-bait question for viewers.
+3. Provide `description`: A pro YouTube-manager quality description containing:
+   - Hook line summarizing the mind-blowing discovery/tech insight.
+   - 2 crisp bullet takeaways (with relevant emojis like ⚡, 🤖, 🚀) + 1 engaging question to boost comments.
+   - Subscribe line: "🔔 Follow for 2 daily Tech, AI & Science Shorts!"
    - Credit line: "Credit / Source: {video_title} ({channel_title or 'Creator'})"
-   - 10-12 highly relevant niche hashtags (starting with #Shorts #YouTubeShorts #Tech #AI #ScienceFacts plus topic-specific hashtags).
+   - 10-12 highly relevant niche hashtags (#Shorts #YouTubeShorts #AI #Tech #ScienceFacts #FutureTech plus topic-specific hashtags).
 4. Provide `tags`: 15-18 targeted SEO keywords/phrases strictly relevant to {niche_focus}, the topic, and Indian/global tech-curious Shorts viewers.
 5. Provide `thumbnail_hook`: 2-4 bold English words (e.g. "HE EXPOSED IT!!").
 6. Provide `top_hook`: 3-6 punchy words in English/Hinglish (e.g. "PODCAST KA SABSE BADA SACH") for the top on-screen hook badge during the first 3.5 seconds.

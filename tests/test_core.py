@@ -15,6 +15,7 @@ from src.discover import (
     parse_iso8601_duration,
 )
 from src.framing import choose_shot_framing_mode, compute_clamped_crop_x, expand_face_to_person_box
+from src.scheduler import MORNING_WINDOW_HOURS, pick_slot_hour
 from src.subtitles import WordTiming, format_ass_time, generate_ass_subtitles
 
 
@@ -116,6 +117,32 @@ class CorePipelineTests(unittest.TestCase):
         crop_x = compute_clamped_crop_x(120, 40, 320, 608, 1920)
         self.assertGreaterEqual(40, crop_x)
         self.assertLessEqual(320, crop_x + 608)
+
+    def test_adaptive_scheduler_explore_and_target_best(self) -> None:
+        import random
+
+        rng = random.Random(42)
+        # Early phase (<4 measured videos): explores untested hours
+        hr_explore, mode_explore = pick_slot_hour(
+            MORNING_WINDOW_HOURS,
+            {9: (1, 200.0)},
+            explore_rate=0.0,
+            rng=rng,
+        )
+        self.assertEqual(mode_explore, "EXPLORE")
+        self.assertIn(hr_explore, MORNING_WINDOW_HOURS)
+        self.assertNotEqual(hr_explore, 9)
+
+        # Target phase (>=4 measured videos & explore_rate=0): picks highest avg-view hour
+        perf = {8: (2, 400.0), 9: (2, 1200.0), 11: (2, 8500.0), 13: (2, 600.0)}
+        hr_best, mode_best = pick_slot_hour(
+            MORNING_WINDOW_HOURS,
+            perf,
+            explore_rate=0.0,
+            rng=rng,
+        )
+        self.assertEqual(mode_best, "TARGET_BEST")
+        self.assertEqual(hr_best, 11)
 
     def test_generate_ass_subtitles(self) -> None:
         words = [

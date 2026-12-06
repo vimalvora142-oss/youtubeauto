@@ -2,12 +2,46 @@ name: Auto YouTube Shorts Pipeline
 
 on:
   schedule:
-    # Runs automatically twice daily (09:00 IST & 21:00 IST) even when your PC is OFF
-    - cron: "30 3,15 * * *"
+    # Checks hourly during active IST hours (06:45 AM – 11:45 PM IST); uploads strictly 2 Shorts/day
+    # at adaptive random/winning IST time slots tracked in Google Sheets.
+    - cron: "15 1-18 * * *"
   workflow_dispatch:
+    inputs:
+      force_upload:
+        description: "Upload 1 Short immediately regardless of scheduled IST slot"
+        required: false
+        default: "true"
+        type: boolean
 
 jobs:
+  check-schedule:
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.slot.outputs.should_run }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install lightweight scheduler deps
+        run: pip install gspread google-auth python-dotenv
+
+      - name: Check adaptive IST schedule slot
+        id: slot
+        env:
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          FORCE_UPLOAD: ${{ github.event.inputs.force_upload || 'false' }}
+        run: python -m src.scheduler
+
   generate-and-upload:
+    needs: check-schedule
+    if: needs.check-schedule.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -46,4 +80,5 @@ jobs:
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
           YOUTUBE_COOKIES_TXT: ${{ secrets.YOUTUBE_COOKIES_TXT }}
+          FORCE_UPLOAD: ${{ github.event.inputs.force_upload || 'false' }}
         run: python -m src.main

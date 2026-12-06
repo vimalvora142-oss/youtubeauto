@@ -1,8 +1,8 @@
-"""Google Sheets manager for configuration, zero-repeat video tracking, and logs."""
+"""Google Sheets manager for config, zero-repeat video tracking, adaptive schedule, and logs."""
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import gspread
@@ -12,6 +12,8 @@ SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
     "https://www.googleapis.com/auth/drive",
 ]
+
+IST = timezone(timedelta(hours=5, minutes=30))
 
 DEFAULT_CONFIG_ROWS = [
     ["key", "value", "description"],
@@ -30,7 +32,7 @@ DEFAULT_CONFIG_ROWS = [
         "",
         "Optional comma-separated YouTube Channel IDs (e.g. UCxxxx) to pull highest-viewed videos from",
     ],
-    ["shorts_per_run", "1", "Number of Shorts to create & upload per scheduled run"],
+    ["shorts_per_run", "1", "Shorts created per triggered slot (daily cap is 2 slots/day)"],
     ["clip_duration_sec", "30", "Target Shorts clip duration in seconds (15-58)"],
     ["min_source_duration_sec", "180", "Minimum source long-video length in seconds (180 = 3 mins)"],
     ["min_view_count", "50000", "Minimum views on source video"],
@@ -52,13 +54,34 @@ USED_VIDEOS_HEADERS = [
     "status",
     "short_url",
     "processed_at_utc",
+    "upload_hour_ist",
+    "latest_views",
+]
+
+SCHEDULE_STATE_HEADERS = [
+    "date_ist",
+    "slot_1_hour_ist",
+    "slot_1_status",
+    "slot_2_hour_ist",
+    "slot_2_status",
+    "mode",
+    "updated_at_ist",
+]
+
+TIME_PERF_HEADERS = [
+    "hour_ist",
+    "window",
+    "videos_count",
+    "total_views",
+    "avg_views",
+    "status",
 ]
 
 LOGS_HEADERS = ["timestamp_utc", "level", "message"]
 
 
 class SheetManager:
-    """Initializes and manages Config, Used_Videos, and Logs tabs in a Google Sheet."""
+    """Initializes and manages Config, Used_Videos, Schedule_State, Time_Performance, and Logs."""
 
     def __init__(self, sheet_id: str, service_account_info: dict[str, Any]) -> None:
         if not sheet_id or not service_account_info:
@@ -84,15 +107,26 @@ class SheetManager:
         if self._is_ws_empty(self.config_ws):
             self.config_ws.update(values=DEFAULT_CONFIG_ROWS, range_name="A1")
 
-        self.used_ws = self._get_or_create_ws("Used_Videos", rows=2000, cols=10)
+        self.used_ws = self._get_or_create_ws("Used_Videos", rows=2000, cols=12)
         if self._is_ws_empty(self.used_ws):
             self.used_ws.update(values=[USED_VIDEOS_HEADERS], range_name="A1")
+        else:
+            header = self.used_ws.row_values(1)
+            if len(header) < len(USED_VIDEOS_HEADERS):
+                self.used_ws.update(values=[USED_VIDEOS_HEADERS], range_name="A1")
+
+        self.schedule_ws = self._get_or_create_ws("Schedule_State", rows=500, cols=7)
+        if self._is_ws_empty(self.schedule_ws):
+            self.schedule_ws.update(values=[SCHEDULE_STATE_HEADERS], range_name="A1")
+
+        self.perf_ws = self._get_or_create_ws("Time_Performance", rows=100, cols=6)
+        if self._is_ws_empty(self.perf_ws):
+            self.perf_ws.update(values=[TIME_PERF_HEADERS], range_name="A1")
 
         self.logs_ws = self._get_or_create_ws("Logs", rows=2000, cols=3)
         if self._is_ws_empty(self.logs_ws):
             self.logs_ws.update(values=[LOGS_HEADERS], range_name="A1")
 
-        # Remove default empty Sheet1 if we created the structured tabs
         for default_name in ("Sheet1", "sheet1"):
             try:
                 ws = self.spreadsheet.worksheet(default_name)
@@ -125,8 +159,11 @@ class SheetManager:
         short_title: str,
         status: str,
         short_url: str = "",
+        upload_hour_ist: int | None = None,
     ) -> None:
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        now_utc = datetime.now(timezone.utc)
+        now_str = now_utc.strftime("%Y-%m-%d %H:%M:%S")
+        hour_val = upload_hour_ist if upload_hour_ist is not None else now_utc.astimezone(IST).hour
         self.used_ws.append_row(
             [
                 video_id,
@@ -138,10 +175,17 @@ class SheetManager:
                 short_title[:120],
                 status,
                 short_url,
-                now,
+                now_str,
+                hour_val if status == "UPLOADED" else "",
+                0 if status == "UPLOADED" else "",
             ],
             value_input_option="USER_ENTERED",
         )
+
+    def clear_used_videos_keep_header(self) -> None:
+        """Reset Used_Videos after wiping old off-niche Shorts on the channel."""
+        self.used_ws.clear()
+        self.used_ws.update(values=[USED_VIDEOS_HEADERS], range_name="A1")
 
     def log(self, level: str, message: str) -> None:
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
