@@ -115,6 +115,7 @@ def plan_viral_clip(
     gemini_api_key: str,
     video_title: str,
     channel_title: str = "",
+    niche_focus: str = "Tech, AI & Science Facts",
     duration_sec: int,
     target_clip_sec: int,
     info: dict[str, Any],
@@ -128,7 +129,7 @@ def plan_viral_clip(
     trimmed_transcript = transcript_lines[:650]
 
     prompt = f"""
-You are a top 0.1% viral YouTube Shorts producer & growth strategist.
+You are a top 0.1% viral YouTube Shorts producer specializing strictly in: {niche_focus}.
 Source Video Title: {video_title}
 Source Channel: {channel_title or "Unknown Creator"}
 Total Duration: {duration_sec} seconds
@@ -144,15 +145,16 @@ Timestamped Transcript (start/end in seconds):
 {json.dumps(trimmed_transcript, ensure_ascii=False)}
 
 Task:
-1. Pick the SINGLE highest-retention {target_clip_sec}-second clip from this video (within 0 to {duration_sec}).
-   - The FIRST 2 SECONDS MUST contain an immediate attention-grabbing hook, shocking claim, or funny line.
-   - End cleanly right after the punchline or complete thought (do not cut mid-sentence).
-2. Provide `short_title`: A high-CTR curiosity-gap title (under 75 chars, natural Hinglish/English, include #Shorts).
+1. Pick the SINGLE highest-retention, mind-blowing {target_clip_sec}-second insight, experiment, AI breakthrough, or science fact clip from this video (within 0 to {duration_sec}).
+   - Skip sponsor segments, channel intros, and "like/subscribe" fluff.
+   - The FIRST 2 SECONDS MUST contain an immediate curiosity hook or shocking fact.
+   - End cleanly right after the punchline or key takeaway (never cut mid-sentence).
+2. Provide `short_title`: A high-CTR curiosity-gap title for {niche_focus} viewers (under 75 chars, natural Hinglish/English, include #Shorts).
 3. Provide `description`: A rich, structured YouTube Shorts description containing:
-   - 2 engaging lines explaining the viral moment + 1 comment-bait question for viewers.
+   - 2 engaging lines explaining the mind-blowing tech/AI/science takeaway + 1 comment-bait question for viewers.
    - Credit line: "Credit / Source: {video_title} ({channel_title or 'Creator'})"
-   - 10-12 highly relevant niche + trending hashtags (starting with #Shorts #YouTubeShorts plus topic-specific hashtags).
-4. Provide `tags`: 15-18 targeted SEO keywords/phrases relevant to the topic, creator, and Indian/global Shorts audience.
+   - 10-12 highly relevant niche hashtags (starting with #Shorts #YouTubeShorts #Tech #AI #ScienceFacts plus topic-specific hashtags).
+4. Provide `tags`: 15-18 targeted SEO keywords/phrases strictly relevant to {niche_focus}, the topic, and Indian/global tech-curious Shorts viewers.
 5. Provide `thumbnail_hook`: 2-4 bold English words (e.g. "HE EXPOSED IT!!").
 6. Provide `top_hook`: 3-6 punchy words in English/Hinglish (e.g. "PODCAST KA SABSE BADA SACH") for the top on-screen hook badge during the first 3.5 seconds.
 7. Provide 2-3 meme sticker cues and 2-4 SFX cues using ONLY the available names above, with `offset_sec` relative to clip start (between 1.2 and {target_clip_sec - 4}).

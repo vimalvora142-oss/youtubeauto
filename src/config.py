@@ -31,11 +31,14 @@ class Settings:
     youtube_cookies_txt: str = ""
 
     # Runtime settings (overridden by Google Sheet Config tab)
+    niche_focus: str = "Tech, AI & Science Facts"
     search_queries: list[str] = field(
         default_factory=lambda: [
-            "hindi podcast funny moments",
-            "indian gaming funny moments",
-            "trending podcast clips hindi",
+            "AI tools future technology hindi",
+            "tech news AI breakthrough explained",
+            "science facts space mystery hindi",
+            "amazing technology inventions future",
+            "artificial intelligence shocking facts",
         ]
     )
     target_channel_ids: list[str] = field(default_factory=list)
@@ -81,6 +84,8 @@ class Settings:
 
     def apply_sheet_config(self, config: dict[str, str]) -> None:
         """Override runtime settings from key-value pairs stored in the Google Sheet Config tab."""
+        if niche := config.get("niche_focus", "").strip():
+            self.niche_focus = niche
         if queries := config.get("search_queries", "").strip():
             self.search_queries = [q.strip() for q in queries.split(",") if q.strip()]
         if channels := config.get("target_channel_ids", "").strip():

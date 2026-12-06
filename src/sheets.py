@@ -16,9 +16,14 @@ SCOPES = [
 DEFAULT_CONFIG_ROWS = [
     ["key", "value", "description"],
     [
+        "niche_focus",
+        "Tech, AI & Science Facts",
+        "Single locked channel niche used for video filtering and Shorts scripting",
+    ],
+    [
         "search_queries",
-        "hindi podcast funny moments, indian gaming funny moments, trending podcast clips hindi",
-        "Comma-separated search topics for trending long videos",
+        "AI tools future technology hindi, tech news AI breakthrough explained, science facts space mystery hindi, amazing technology inventions future, artificial intelligence shocking facts",
+        "Comma-separated search topics strictly inside your target niche",
     ],
     [
         "target_channel_ids",

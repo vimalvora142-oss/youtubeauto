@@ -44,6 +44,30 @@ def download_clip_segment(
     if res.returncode != 0:
         err_tail = (res.stderr or res.stdout or "").strip()[-350:]
         raise RuntimeError(f"yt-dlp download failed ({res.returncode}): {err_tail}")
+
+    if not output_mp4.exists():
+        alt = sorted(output_mp4.parent.glob(f"{output_mp4.stem}.*"))
+        if alt:
+            alt[0].rename(output_mp4)
+        else:
+            raise RuntimeError("yt-dlp exited 0 but did not write clip file.")
+
+    streams = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(output_mp4),
+        ],
+        text=True,
+    ).splitlines()
+    if "video" not in streams or "audio" not in streams:
+        raise RuntimeError(f"Downloaded clip missing required A/V streams: {streams}")
+
     return output_mp4
 
 
@@ -105,8 +129,14 @@ def render_final_short(
         [
             "ffmpeg",
             "-y",
+            "-err_detect",
+            "ignore_err",
             "-i",
             str(raw_clip_path),
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0",
             "-af",
             "aresample=async=1:first_pts=0",
             "-c:v",

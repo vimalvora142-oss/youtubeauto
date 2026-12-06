@@ -1,4 +1,4 @@
-"""Discover latest, highest-velocity trending long YouTube videos while avoiding repeats."""
+"""Discover latest, highest-velocity trending long YouTube videos locked to a single niche."""
 
 from __future__ import annotations
 
@@ -17,6 +17,102 @@ from src.config import Settings
 
 ISO_DURATION_RE = re.compile(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?")
 
+OFF_NICHE_BLOCKLIST = (
+    "gta 5",
+    "gta5",
+    "gta 6",
+    "gta vi",
+    "grand theft auto",
+    "gameplay",
+    "free fire",
+    "bgmi",
+    "pubg",
+    "minecraft",
+    "granny",
+    "full episode",
+    "tv serial",
+    "dangal tv",
+    "brahmachari",
+    "natak",
+    "official trailer",
+    "teaser",
+    "music video",
+    "lyrical video",
+    "bhojpuri",
+    "roast video",
+    "daily vlog",
+)
+
+TECH_AI_SCIENCE_TERMS = (
+    "ai",
+    "artificial intelligence",
+    "chatgpt",
+    "openai",
+    "gemini",
+    "claude",
+    "llm",
+    "machine learning",
+    "deep learning",
+    "tech",
+    "technology",
+    "science",
+    "scientific",
+    "space",
+    "nasa",
+    "isro",
+    "universe",
+    "galaxy",
+    "black hole",
+    "quantum",
+    "robot",
+    "robotics",
+    "automation",
+    "gadget",
+    "gadgets",
+    "smartphone",
+    "iphone",
+    "android",
+    "computer",
+    "laptop",
+    "nvidia",
+    "gpu",
+    "cpu",
+    "chip",
+    "semiconductor",
+    "software",
+    "coding",
+    "programming",
+    "cyber",
+    "cybersecurity",
+    "hack",
+    "satellite",
+    "rocket",
+    "spacex",
+    "tesla",
+    "elon musk",
+    "ev",
+    "electric car",
+    "battery",
+    "invention",
+    "discovery",
+    "experiment",
+    "physics",
+    "chemistry",
+    "biology",
+    "brain",
+    "neuroscience",
+    "dna",
+    "future",
+    "futuristic",
+    "vr",
+    "ar",
+    "metaverse",
+)
+
+TECH_TERM_PATTERNS = tuple(
+    re.compile(rf"\b{re.escape(term)}\b", re.IGNORECASE) for term in TECH_AI_SCIENCE_TERMS
+)
+
 
 @dataclass
 class CandidateVideo:
@@ -29,6 +125,7 @@ class CandidateVideo:
     published_at: str = ""
     age_hours: float = 24.0
     trending_score: float = 0.0
+    category_id: str = ""
 
 
 def parse_iso8601_duration(duration_str: str) -> int:
@@ -64,6 +161,43 @@ def compute_trending_score(
     return velocity * (1.5 if is_most_popular else 1.0)
 
 
+def is_on_niche_video(
+    *,
+    title: str,
+    description: str = "",
+    tags: list[str] | None = None,
+    category_id: str = "",
+    niche_focus: str = "Tech, AI & Science Facts",
+    search_queries: list[str] | None = None,
+) -> bool:
+    """Strictly verify a video belongs to the single target niche and reject off-niche content."""
+    combined = " ".join([title, description[:400], *(tags or [])]).lower()
+
+    # Reject obvious off-niche entertainment, serials, gaming livestreams, trailers, or Shorts
+    if "#shorts" in title.lower():
+        return False
+    if any(bad in combined for bad in OFF_NICHE_BLOCKLIST):
+        return False
+
+    # If user customized niche_focus away from Tech/AI/Science, match against their niche + queries
+    niche_lower = niche_focus.lower()
+    is_tech_niche = any(k in niche_lower for k in ("tech", "ai", "science"))
+    if is_tech_niche:
+        # Category 28 is Science & Technology; also require at least 1 Tech/AI/Science keyword in title/meta
+        has_tech_keyword = any(pat.search(combined) for pat in TECH_TERM_PATTERNS)
+        return has_tech_keyword and (category_id in {"28", "27", "22", "24", ""} or category_id == "28")
+
+    custom_terms = {
+        tok
+        for text in [niche_focus, *(search_queries or [])]
+        for tok in re.findall(r"[a-zA-Z0-9]{3,}", text.lower())
+        if tok not in {"hindi", "english", "facts", "latest", "trending", "explained", "videos"}
+    }
+    if not custom_terms:
+        return True
+    return any(re.search(rf"\b{re.escape(t)}\b", combined) for t in custom_terms)
+
+
 def build_youtube_client(settings: Settings) -> Any:
     """Build authenticated YouTube Data API v3 client using OAuth refresh token."""
     scopes = [
@@ -95,7 +229,6 @@ def build_youtube_client(settings: Settings) -> Any:
             return build("youtube", "v3", credentials=creds)
         except Exception as exc:
             last_exc = exc
-            # Fallback to direct token POST (without scope/reauth headers) in case google-auth hits internal_failure
             try:
                 resp = requests.post(
                     "https://oauth2.googleapis.com/token",
@@ -131,21 +264,33 @@ def _fetch_video_details(
     youtube: Any,
     video_ids: list[str],
     trending_ids: set[str],
+    settings: Settings,
 ) -> list[CandidateVideo]:
     if not video_ids:
         return []
     now_utc = datetime.now(timezone.utc)
     candidates: list[CandidateVideo] = []
-    # YouTube videos.list accepts up to 50 IDs per call
     for idx in range(0, len(video_ids), 50):
         batch = video_ids[idx : idx + 50]
         resp = youtube.videos().list(part="snippet,contentDetails,statistics", id=",".join(batch)).execute()
         for item in resp.get("items", []):
             vid = item["id"]
             snippet = item.get("snippet", {})
-            # Skip live streams or upcoming premieres
             if snippet.get("liveBroadcastContent", "none") != "none":
                 continue
+
+            title = snippet.get("title", "")
+            category_id = str(snippet.get("categoryId", ""))
+            if not is_on_niche_video(
+                title=title,
+                description=snippet.get("description", ""),
+                tags=snippet.get("tags", []),
+                category_id=category_id,
+                niche_focus=settings.niche_focus,
+                search_queries=settings.search_queries,
+            ):
+                continue
+
             duration_sec = parse_iso8601_duration(item.get("contentDetails", {}).get("duration", ""))
             view_count = int(item.get("statistics", {}).get("viewCount", 0))
             published_at = snippet.get("publishedAt", "")
@@ -154,7 +299,7 @@ def _fetch_video_details(
             candidates.append(
                 CandidateVideo(
                     video_id=vid,
-                    title=snippet.get("title", ""),
+                    title=title,
                     channel_title=snippet.get("channelTitle", ""),
                     duration_sec=duration_sec,
                     view_count=view_count,
@@ -162,6 +307,7 @@ def _fetch_video_details(
                     published_at=published_at,
                     age_hours=age_hours,
                     trending_score=score,
+                    category_id=category_id,
                 )
             )
     return candidates
@@ -172,14 +318,14 @@ def discover_candidate_videos(
     settings: Settings,
     used_video_ids: set[str],
 ) -> list[CandidateVideo]:
-    """Find latest, highest-velocity trending long videos not yet present in Used_Videos."""
+    """Find latest, highest-velocity trending videos strictly inside the channel's single niche."""
     discovered_ids: list[str] = []
     trending_ids: set[str] = set()
     now_utc = datetime.now(timezone.utc)
     published_after_window = (now_utc - timedelta(days=settings.max_video_age_days)).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
-    published_after_fresh = (now_utc - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    published_after_fresh = (now_utc - timedelta(hours=72)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def _add_vid(vid: str | None, *, is_trending: bool = False) -> None:
         if not vid or vid in used_video_ids:
@@ -189,24 +335,26 @@ def discover_candidate_videos(
         if vid not in discovered_ids:
             discovered_ids.append(vid)
 
-    # 1. Live YouTube Trending chart (mostPopular) across overall + top viral categories
-    for category_id in ("", "24", "22", "20", "23", "28"):
+    # 1. Science & Technology Trending chart (categoryId="28") only when in Tech/AI/Science niche
+    if any(k in settings.niche_focus.lower() for k in ("tech", "ai", "science")):
         try:
-            kwargs: dict[str, Any] = {
-                "part": "id",
-                "chart": "mostPopular",
-                "regionCode": settings.region_code,
-                "maxResults": 20,
-            }
-            if category_id:
-                kwargs["videoCategoryId"] = category_id
-            resp = youtube.videos().list(**kwargs).execute()
+            resp = (
+                youtube.videos()
+                .list(
+                    part="id",
+                    chart="mostPopular",
+                    regionCode=settings.region_code,
+                    videoCategoryId="28",
+                    maxResults=25,
+                )
+                .execute()
+            )
             for item in resp.get("items", []):
                 _add_vid(item.get("id"), is_trending=True)
         except Exception:
-            continue
+            pass
 
-    # 2. Target specific channels if configured in Google Sheet (latest uploads first)
+    # 2. Target specific niche channels if configured in Google Sheet (latest uploads first)
     for channel_id in settings.target_channel_ids:
         try:
             resp = (
@@ -225,7 +373,7 @@ def discover_candidate_videos(
         except Exception:
             continue
 
-    # 3. Recent high-velocity search queries (last N days by viewCount + last 48h fresh)
+    # 3. Niche-locked recent search queries (last N days by viewCount + last 72h fresh)
     for query in settings.search_queries:
         for after_ts, order_by in (
             (published_after_window, "viewCount"),
@@ -250,7 +398,7 @@ def discover_candidate_videos(
             except Exception:
                 continue
 
-    detailed = _fetch_video_details(youtube, discovered_ids, trending_ids)
+    detailed = _fetch_video_details(youtube, discovered_ids, trending_ids, settings)
     eligible = [
         c
         for c in detailed
@@ -258,6 +406,16 @@ def discover_candidate_videos(
         and c.duration_sec >= settings.min_source_duration_sec
         and c.view_count >= settings.min_view_count
     ]
+
+    # Graceful view floor fallback for brand-new (<7d) niche videos if strict min_view_count returns 0
+    if not eligible and settings.min_view_count > 10000:
+        eligible = [
+            c
+            for c in detailed
+            if c.video_id not in used_video_ids
+            and c.duration_sec >= settings.min_source_duration_sec
+            and c.view_count >= 10000
+        ]
 
     max_age_hours = settings.max_video_age_days * 24.0
     fresh_only = [c for c in eligible if c.age_hours <= max_age_hours]

@@ -8,7 +8,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from src.config import Settings
-from src.discover import compute_age_hours, compute_trending_score, parse_iso8601_duration
+from src.discover import (
+    compute_age_hours,
+    compute_trending_score,
+    is_on_niche_video,
+    parse_iso8601_duration,
+)
 from src.framing import choose_shot_framing_mode, compute_clamped_crop_x, expand_face_to_person_box
 from src.subtitles import WordTiming, format_ass_time, generate_ass_subtitles
 
@@ -30,6 +35,38 @@ class CorePipelineTests(unittest.TestCase):
         self.assertGreater(
             compute_trending_score(400_000, fresh_age, is_most_popular=True),
             compute_trending_score(2_000_000, old_age, is_most_popular=False),
+        )
+
+    def test_niche_filter_blocks_off_topic_videos(self) -> None:
+        self.assertFalse(
+            is_on_niche_video(
+                title="GTA 5 LIVE 🔥 #grandtheftauto5",
+                category_id="20",
+            )
+        )
+        self.assertFalse(
+            is_on_niche_video(
+                title="Pati Brahmachari | Full Episode 484 | Dangal TV",
+                category_id="24",
+            )
+        )
+        self.assertFalse(
+            is_on_niche_video(
+                title="Marvel’s Iron Man | Official Reveal Trailer",
+                category_id="24",
+            )
+        )
+        self.assertTrue(
+            is_on_niche_video(
+                title="OpenAI New AI Model Explained in Hindi",
+                category_id="28",
+            )
+        )
+        self.assertTrue(
+            is_on_niche_video(
+                title="ISRO Space Mission & Quantum Computing Discovery",
+                category_id="28",
+            )
         )
 
     def test_format_ass_time(self) -> None:
