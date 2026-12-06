@@ -444,8 +444,11 @@ def reframe_video_smart(
                 out_frame = cv2.resize(frame, (target_w, target_h), interpolation=cv2.INTER_LANCZOS4)
             elif mode == "track_crop":
                 cx, ux0, ux1 = frame_targets[idx]
-                zw = max(120, int(round(crop_w / zoom)))
-                zh = max(214, int(round(src_h / zoom)))
+                # Subtle continuous Ken Burns push-in (1.00 -> 1.04) keeps the visual dynamic
+                micro_zoom = 1.0 + 0.04 * ((idx % max(1, int(round(src_fps * 6)))) / float(max(1, int(round(src_fps * 6)))))
+                eff_zoom = max(zoom, micro_zoom)
+                zw = max(120, int(round(crop_w / eff_zoom)))
+                zh = max(214, int(round(src_h / eff_zoom)))
                 x0 = compute_clamped_crop_x(cx, ux0, ux1, zw, src_w)
                 y0 = max(0, min(src_h - zh, int(round((src_h - zh) * 0.25))))
                 cropped = frame[y0 : y0 + zh, x0 : x0 + zw]

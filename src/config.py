@@ -34,23 +34,24 @@ class Settings:
     niche_focus: str = "Tech, AI & Science Facts"
     search_queries: list[str] = field(
         default_factory=lambda: [
-            "AI tools future technology hindi",
-            "tech news AI breakthrough explained",
+            "AI tools tricks hindi",
             "science facts space mystery hindi",
-            "amazing technology inventions future",
-            "artificial intelligence shocking facts",
+            "new technology future gadgets hindi",
+            "amazing tech facts hindi",
+            "isro nasa space discovery hindi",
         ]
     )
     target_channel_ids: list[str] = field(default_factory=list)
     shorts_per_run: int = 1
-    clip_duration_sec: int = 30
+    clip_duration_sec: int = 22
     min_source_duration_sec: int = 180
-    min_view_count: int = 50000
+    min_view_count: int = 20000
     max_video_age_days: int = 7
     font_name: str = "Poppins Black"
     privacy_status: str = "public"
     whisper_model: str = "small"
     region_code: str = "IN"
+    prefer_hindi_hinglish: bool = True
     enable_memes: bool = False
     enable_sfx: bool = False
 
@@ -111,6 +112,8 @@ class Settings:
             self.whisper_model = val
         if val := config.get("region_code", "").strip():
             self.region_code = val.upper()
+        if val := config.get("prefer_hindi_hinglish", "").strip().lower():
+            self.prefer_hindi_hinglish = val in {"1", "true", "yes", "on"}
         if val := config.get("enable_memes", "").strip().lower():
             self.enable_memes = val in {"1", "true", "yes", "on"}
         if val := config.get("enable_sfx", "").strip().lower():

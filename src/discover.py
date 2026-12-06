@@ -155,10 +155,34 @@ def compute_trending_score(
     view_count: int,
     age_hours: float,
     is_most_popular: bool = False,
+    is_hindi_hinglish: bool = False,
 ) -> float:
-    """Rank freshly uploaded, rapidly growing videos higher than stale old videos."""
+    """Rank freshly uploaded, rapidly growing niche videos (boosting Hindi/Hinglish fit)."""
     velocity = view_count / (max(age_hours, 1.0) ** 0.72)
-    return velocity * (1.5 if is_most_popular else 1.0)
+    score = velocity * (1.5 if is_most_popular else 1.0)
+    if is_hindi_hinglish:
+        score *= 2.5
+    return score
+
+
+HINGLISH_HINTS_RE = re.compile(
+    r"[\u0900-\u097F]|\b(?:hindi|kaise|kya|kyun|kyu|aaj|duniya|sach|rahasya|jaaniye|jante|bharat|india|gyan|samjho|dekho|karein|banaye|seekho)\b",
+    re.IGNORECASE,
+)
+
+
+def is_hindi_hinglish_video(
+    *,
+    title: str,
+    description: str = "",
+    default_audio_language: str = "",
+    default_language: str = "",
+) -> bool:
+    """Detect whether a video is spoken in Hindi/Hinglish for Indian Shorts audience fit."""
+    if default_audio_language.lower().startswith("hi") or default_language.lower().startswith("hi"):
+        return True
+    sample = f"{title} {description[:250]}"
+    return bool(HINGLISH_HINTS_RE.search(sample))
 
 
 def is_on_niche_video(
@@ -295,7 +319,22 @@ def _fetch_video_details(
             view_count = int(item.get("statistics", {}).get("viewCount", 0))
             published_at = snippet.get("publishedAt", "")
             age_hours = compute_age_hours(published_at, now_utc)
-            score = compute_trending_score(view_count, age_hours, is_most_popular=(vid in trending_ids))
+            hi_fit = (
+                is_hindi_hinglish_video(
+                    title=title,
+                    description=snippet.get("description", ""),
+                    default_audio_language=snippet.get("defaultAudioLanguage", ""),
+                    default_language=snippet.get("defaultLanguage", ""),
+                )
+                if settings.prefer_hindi_hinglish
+                else False
+            )
+            score = compute_trending_score(
+                view_count,
+                age_hours,
+                is_most_popular=(vid in trending_ids),
+                is_hindi_hinglish=hi_fit,
+            )
             candidates.append(
                 CandidateVideo(
                     video_id=vid,
@@ -380,19 +419,18 @@ def discover_candidate_videos(
             (published_after_fresh, "relevance"),
         ):
             try:
-                resp = (
-                    youtube.search()
-                    .list(
-                        part="id",
-                        q=query,
-                        type="video",
-                        order=order_by,
-                        publishedAfter=after_ts,
-                        regionCode=settings.region_code,
-                        maxResults=15,
-                    )
-                    .execute()
-                )
+                search_kwargs: dict[str, Any] = {
+                    "part": "id",
+                    "q": query,
+                    "type": "video",
+                    "order": order_by,
+                    "publishedAfter": after_ts,
+                    "regionCode": settings.region_code,
+                    "maxResults": 15,
+                }
+                if settings.prefer_hindi_hinglish:
+                    search_kwargs["relevanceLanguage"] = "hi"
+                resp = youtube.search().list(**search_kwargs).execute()
                 for item in resp.get("items", []):
                     _add_vid(item.get("id", {}).get("videoId"))
             except Exception:

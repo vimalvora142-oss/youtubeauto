@@ -24,7 +24,7 @@ DEFAULT_CONFIG_ROWS = [
     ],
     [
         "search_queries",
-        "AI tools future technology hindi, tech news AI breakthrough explained, science facts space mystery hindi, amazing technology inventions future, artificial intelligence shocking facts",
+        "AI tools tricks hindi, science facts space mystery hindi, new technology future gadgets hindi, amazing tech facts hindi, isro nasa space discovery hindi",
         "Comma-separated search topics strictly inside your target niche",
     ],
     [
@@ -33,14 +33,15 @@ DEFAULT_CONFIG_ROWS = [
         "Optional comma-separated YouTube Channel IDs (e.g. UCxxxx) to pull highest-viewed videos from",
     ],
     ["shorts_per_run", "1", "Shorts created per triggered slot (daily cap is 2 slots/day)"],
-    ["clip_duration_sec", "30", "Target Shorts clip duration in seconds (15-58)"],
+    ["clip_duration_sec", "22", "Target Shorts clip duration in seconds (18-25s ideal for viral loop/retention)"],
     ["min_source_duration_sec", "180", "Minimum source long-video length in seconds (180 = 3 mins)"],
-    ["min_view_count", "50000", "Minimum views on source video"],
+    ["min_view_count", "20000", "Minimum views on source video"],
     ["max_video_age_days", "7", "Prefer latest videos uploaded within this many days (auto-falls back if none found)"],
     ["font_name", "Poppins Black", "Subtitle font family name"],
     ["privacy_status", "public", "YouTube upload privacy: private, unlisted, or public"],
     ["whisper_model", "small", "Faster-Whisper model size: tiny, base, small, medium"],
     ["region_code", "IN", "YouTube trending region code (e.g. IN, US)"],
+    ["prefer_hindi_hinglish", "true", "Boost Hindi/Hinglish spoken videos for higher Indian Shorts retention"],
     ["enable_memes", "false", "Overlay reaction meme stickers/GIFs (true/false)"],
     ["enable_sfx", "false", "Mix extra sound effects & ding into audio (true/false)"],
 ]

@@ -139,6 +139,13 @@ def _group_words_into_phrases(
     return phrases
 
 
+def _clean_ass_text(text: str) -> str:
+    """Strip ASS tag braces and unsupported emoji/non-ASCII glyphs so fonts never render tofu boxes."""
+    no_braces = text.replace("{", "").replace("}", "")
+    ascii_only = re.sub(r"[^\x20-\x7E]", "", no_braces)
+    return re.sub(r"\s+", " ", ascii_only).strip()
+
+
 def generate_ass_subtitles(
     *,
     words: list[WordTiming],
@@ -157,8 +164,8 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font_name},84,&H00FFFFFF,&H0000EAFF,&H00000000,&HB8000000,-1,0,0,0,100,100,1,0,1,7,4,2,64,64,420,1
-Style: Hook,{font_name},50,&H0000EAFF,&H00FFFFFF,&H00000000,&HD8101018,-1,0,0,0,100,100,1,0,3,14,0,8,70,70,130,1
+Style: Default,{font_name},88,&H00FFFFFF,&H0000EAFF,&H00000000,&HB8000000,-1,0,0,0,100,100,1,0,1,7,4,2,64,64,420,1
+Style: Hook,{font_name},52,&H0000EAFF,&H00FFFFFF,&H00000000,&HD8101018,-1,0,0,0,100,100,1,0,3,14,0,8,70,70,120,1
 Style: CTA,{font_name},50,&H00FFFFFF,&H0000EAFF,&H00000000,&HD81414DC,-1,0,0,0,100,100,2,0,3,12,0,2,50,50,270,1
 
 [Events]
@@ -166,14 +173,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = [header]
 
-    # Top retention hook pill for the first 3.6 seconds (clear of faces & bottom UI)
-    clean_hook = top_hook.replace("{", "").replace("}", "").strip().upper()
+    # Top retention hook pill for the first 3.8 seconds (clear of faces & bottom UI)
+    clean_hook = _clean_ass_text(top_hook).upper()
     if clean_hook and clip_duration_sec > 4.5:
-        hook_end = min(3.6, clip_duration_sec - 3.3)
+        hook_end = min(3.8, clip_duration_sec - 3.2)
         if hook_end > 0.8:
-            hook_text = r"{\fad(180,250)\fscx95\fscy95\t(0,180,\fscx102\fscy102)}" + clean_hook
+            hook_text = r"{\fad(160,240)\fscx95\fscy95\t(0,160,\fscx103\fscy103)}" + clean_hook
             lines.append(
-                f"Dialogue: 2,{format_ass_time(0.15)},{format_ass_time(hook_end)},"
+                f"Dialogue: 2,{format_ass_time(0.10)},{format_ass_time(hook_end)},"
                 f"Hook,,0,0,0,,{hook_text}\n"
             )
 
@@ -190,11 +197,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
             rendered_tokens: list[str] = []
             for idx, w in enumerate(phrase):
-                clean = w.text.replace("{", "").replace("}", "").upper()
+                clean = _clean_ass_text(w.text).upper()
                 if not clean:
                     continue
                 if idx == active_idx:
-                    # Emphasized long/exclamatory words pop Neon Lime, others Electric Yellow
                     is_punch = len(clean) >= 6 or clean.endswith(("!", "?"))
                     accent_bgr = "&H0048FF55&" if (is_punch and phrase_idx % 2 == 1) else "&H0000EAFF&"
                     rendered_tokens.append(

@@ -110,6 +110,42 @@ def _extract_heatmap_peaks(info: dict[str, Any], top_n: int = 5) -> list[dict[st
     ]
 
 
+def extract_energetic_windows(
+    transcript_lines: list[dict[str, Any]],
+    duration_sec: int,
+    window_sec: int = 22,
+    top_n: int = 5,
+) -> list[dict[str, Any]]:
+    """Find fast-paced, zero-dead-air transcript windows by speech density (words/sec)."""
+    if not transcript_lines or duration_sec < window_sec:
+        return []
+    step = max(5, window_sec // 2)
+    scored: list[tuple[float, float, float, str]] = []
+    max_start = max(0, duration_sec - window_sec)
+    for start in range(0, max_start + 1, step):
+        end = start + window_sec
+        in_win = [
+            ln for ln in transcript_lines
+            if float(ln.get("end", 0)) > start and float(ln.get("start", 0)) < end
+        ]
+        if not in_win:
+            continue
+        words_count = sum(len(str(ln.get("text", "")).split()) for ln in in_win)
+        wps = words_count / float(window_sec)
+        preview = " ".join(str(ln.get("text", "")) for ln in in_win[:4])[:120]
+        scored.append((wps, float(start), float(end), preview))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return [
+        {
+            "start_sec": round(s, 1),
+            "end_sec": round(e, 1),
+            "words_per_sec": round(wps, 2),
+            "preview": prev,
+        }
+        for wps, s, e, prev in scored[:top_n]
+    ]
+
+
 def plan_viral_clip(
     *,
     gemini_api_key: str,
@@ -123,58 +159,56 @@ def plan_viral_clip(
     available_memes: list[str],
     available_sfx: list[str],
 ) -> ClipPlan:
-    """Use Gemini + YouTube Most Replayed heatmap + transcript to pick the best viral Short clip."""
+    """Use Gemini + YouTube Most Replayed heatmap + speech density to pick a high-retention clip."""
     peaks = _extract_heatmap_peaks(info)
+    energetic_windows = extract_energetic_windows(transcript_lines, duration_sec, window_sec=target_clip_sec)
     # Trim transcript to avoid exceeding context while keeping broad coverage
     trimmed_transcript = transcript_lines[:650]
+
+    min_len = max(16, target_clip_sec - 4)
+    max_len = min(28, target_clip_sec + 5)
 
     prompt = f"""
 You are a top 0.1% viral YouTube Shorts producer specializing strictly in: {niche_focus}.
 Source Video Title: {video_title}
 Source Channel: {channel_title or "Unknown Creator"}
 Total Duration: {duration_sec} seconds
-Target Clip Length: {target_clip_sec} seconds (must be between 24 and 38 seconds)
+Target Clip Length: {target_clip_sec} seconds (strictly between {min_len} and {max_len} seconds for high Shorts completion & loop rate!)
 
 Most Replayed Heatmap Peaks (if available):
 {json.dumps(peaks)}
 
-Available Meme Sticker Names: {available_memes}
-Available Funny SFX Names: {available_sfx}
+Fast-Paced High-Energy Speech Windows (words/sec):
+{json.dumps(energetic_windows, ensure_ascii=False)}
 
 Timestamped Transcript (start/end in seconds):
 {json.dumps(trimmed_transcript, ensure_ascii=False)}
 
 Task:
 1. Pick the SINGLE highest-retention, mind-blowing {target_clip_sec}-second insight, experiment, AI breakthrough, or science fact clip from this video (within 0 to {duration_sec}).
-   - Skip sponsor segments, channel intros, and "like/subscribe" fluff.
-   - The FIRST 2 SECONDS MUST contain an immediate curiosity hook or shocking fact.
-   - End cleanly right after the punchline or key takeaway (never cut mid-sentence).
-2. Provide `short_title`: A high-CTR curiosity-gap title for {niche_focus} viewers (under 75 chars, natural Hinglish/English, include #Shorts).
+   - STRICT HOOK RULE: The VERY FIRST 2 SECONDS must drop a curiosity bomb, shocking claim, or bold question. NEVER start with "Hello guys", "Welcome", "Aaj hum baat karenge", or slow sponsor/intro fluff!
+   - Prefer fast-paced sections (no long dead pauses) and end cleanly right after the punchline/payoff so viewers re-watch/loop.
+2. Provide `short_title`: A mobile-safe high-CTR curiosity title (UNDER 60 characters including #Shorts, natural Hinglish/English).
 3. Provide `description`: A pro YouTube-manager quality description containing:
    - Hook line summarizing the mind-blowing discovery/tech insight.
-   - 2 crisp bullet takeaways (with relevant emojis like ⚡, 🤖, 🚀) + 1 engaging question to boost comments.
-   - Subscribe line: "🔔 Follow for 2 daily Tech, AI & Science Shorts!"
+   - 2 crisp bullet takeaways (with relevant emojis like ⚡, 🤖, 🚀) + 1 engaging comment-bait question to spark discussion.
+   - Subscribe line: "Follow for 2 daily Tech, AI & Science Shorts!"
    - Credit line: "Credit / Source: {video_title} ({channel_title or 'Creator'})"
-   - 10-12 highly relevant niche hashtags (#Shorts #YouTubeShorts #AI #Tech #ScienceFacts #FutureTech plus topic-specific hashtags).
+   - 8-10 highly relevant niche hashtags (#Shorts #YouTubeShorts #AI #Tech #ScienceFacts #TechHindi #FutureTech plus topic-specific hashtags).
 4. Provide `tags`: 15-18 targeted SEO keywords/phrases strictly relevant to {niche_focus}, the topic, and Indian/global tech-curious Shorts viewers.
-5. Provide `thumbnail_hook`: 2-4 bold English words (e.g. "HE EXPOSED IT!!").
-6. Provide `top_hook`: 3-6 punchy words in English/Hinglish (e.g. "PODCAST KA SABSE BADA SACH") for the top on-screen hook badge during the first 3.5 seconds.
-7. Provide 2-3 meme sticker cues and 2-4 SFX cues using ONLY the available names above, with `offset_sec` relative to clip start (between 1.2 and {target_clip_sec - 4}).
+5. Provide `thumbnail_hook`: 2-4 bold ASCII English words (e.g. "99% DON'T KNOW THIS", no emojis).
+6. Provide `top_hook`: 3-5 punchy ASCII Hinglish/English words (NO emojis) for the top on-screen hook badge during the first 3.8 seconds (e.g. "99% LOG NAHI JANTE!", "YEH AI SAB BADAL DEGA!").
 
 Return ONLY valid JSON matching this schema:
 {{
   "start_sec": 120.0,
-  "end_sec": 150.0,
+  "end_sec": 142.0,
   "short_title": "...",
   "description": "...",
-  "tags": ["shorts", "podcast", "trending"],
-  "thumbnail_hook": "NO WAY!!",
-  "top_hook": "WAIT FOR THE END",
-  "cues": [
-    {{"offset_sec": 4.5, "kind": "sfx", "name": "pop"}},
-    {{"offset_sec": 12.0, "kind": "meme", "name": "shocked"}},
-    {{"offset_sec": 12.0, "kind": "sfx", "name": "boom"}}
-  ]
+  "tags": ["shorts", "tech", "ai"],
+  "thumbnail_hook": "DON'T MISS THIS",
+  "top_hook": "99% LOG NAHI JANTE!",
+  "cues": []
 }}
 """
     raw = generate_json_with_fallback(gemini_api_key, prompt)

@@ -7,10 +7,12 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from src.analyzer import extract_energetic_windows
 from src.config import Settings
 from src.discover import (
     compute_age_hours,
     compute_trending_score,
+    is_hindi_hinglish_video,
     is_on_niche_video,
     parse_iso8601_duration,
 )
@@ -170,6 +172,32 @@ class CorePipelineTests(unittest.TestCase):
             self.assertIn("PODCAST KA SACH", text)
             self.assertIn("SUBSCRIBE", text)
             self.assertIn("0:00:27.00", text)
+
+    def test_hindi_boost_and_energetic_windows(self) -> None:
+        self.assertTrue(
+            is_hindi_hinglish_video(
+                title="AI Se Video Kaise Banaye? 2026 Trick",
+                default_audio_language="hi",
+            )
+        )
+        self.assertFalse(
+            is_hindi_hinglish_video(
+                title="Cryptography crisis and exotic spheres news",
+                default_audio_language="en",
+            )
+        )
+        self.assertGreater(
+            compute_trending_score(50_000, 12.0, is_hindi_hinglish=True),
+            compute_trending_score(50_000, 12.0, is_hindi_hinglish=False),
+        )
+        lines = [
+            {"start": 0.0, "end": 5.0, "text": "hello"},
+            {"start": 20.0, "end": 25.0, "text": "ye dekho isro ne aaj kya amazing discovery kari hai duniya hairan hai"},
+            {"start": 25.0, "end": 35.0, "text": "space telescope se mili nayi tasveer sabko shock kar degi"},
+        ]
+        wins = extract_energetic_windows(lines, duration_sec=60, window_sec=22)
+        self.assertTrue(wins)
+        self.assertGreater(wins[0]["words_per_sec"], 0.8)
 
 
 if __name__ == "__main__":
