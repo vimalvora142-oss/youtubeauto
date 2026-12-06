@@ -121,8 +121,10 @@ def render_final_short(
     meme_map: dict[str, Path],
     work_dir: Path,
     output_short_path: Path,
+    enable_memes: bool = False,
+    enable_sfx: bool = False,
 ) -> tuple[Path, float]:
-    """Render high-quality 1080x1920 Short with smart zero-cutoff framing, pro subtitles, memes & SFX."""
+    """Render high-quality 1080x1920 Short with smart zero-cutoff framing & pro subtitles."""
     # Step 1: Normalize timestamps cleanly before Whisper + smart framing (preserve native resolution & FPS)
     synced_clip = work_dir / "synced_clip.mp4"
     subprocess.run(
@@ -159,7 +161,11 @@ def render_final_short(
     )
 
     # Step 2: Smart shot-aware 9:16 reframing (subject tracking + cinema wide-fit fallback)
-    punch_times = [c.offset_sec for c in plan.cues if c.kind in {"sfx", "meme"}]
+    punch_times = (
+        [c.offset_sec for c in plan.cues if c.kind in {"sfx", "meme"}]
+        if (enable_memes or enable_sfx)
+        else []
+    )
     reframed_clip = work_dir / "reframed_clip.mp4"
     _, actual_dur, out_fps = reframe_video_smart(
         input_path=synced_clip,
@@ -185,41 +191,42 @@ def render_final_short(
         top_hook=plan.top_hook,
     )
 
-    # Step 4: Composite meme stickers (placed cleanly in upper safe zone), ASS subtitles & mastered audio
+    # Step 4: Burn ASS subtitles (plus optional memes/SFX only if enabled) & master audio
     ffmpeg_inputs = ["-i", str(reframed_clip)]
     filter_parts: list[str] = []
     last_v = "0:v"
     input_idx = 1
 
-    meme_cues = [c for c in plan.cues if c.kind == "meme" and c.name in meme_map]
-    for idx, cue in enumerate(meme_cues[:4]):
-        meme_file = meme_map[cue.name]
-        t0 = max(0.3, cue.offset_sec)
-        t1 = min(actual_dur - 0.6, t0 + 1.5)
-        if t1 <= t0 + 0.2:
-            continue
-        m_label = f"m{idx}"
-        out_label = f"vm{idx}"
+    if enable_memes:
+        meme_cues = [c for c in plan.cues if c.kind == "meme" and c.name in meme_map]
+        for idx, cue in enumerate(meme_cues[:4]):
+            meme_file = meme_map[cue.name]
+            t0 = max(0.3, cue.offset_sec)
+            t1 = min(actual_dur - 0.6, t0 + 1.5)
+            if t1 <= t0 + 0.2:
+                continue
+            m_label = f"m{idx}"
+            out_label = f"vm{idx}"
 
-        if meme_file.suffix.lower() == ".gif":
-            ffmpeg_inputs.extend(["-ignore_loop", "0", "-i", str(meme_file)])
-            filter_parts.append(
-                f"[{input_idx}:v]scale=420:-1:flags=lanczos,setpts=PTS-STARTPTS+{t0:.2f}/TB[{m_label}]"
-            )
-            filter_parts.append(
-                f"[{last_v}][{m_label}]overlay=(W-w)/2:260:eof_action=pass:"
-                f"enable='between(t,{t0:.2f},{t1:.2f})'[{out_label}]"
-            )
-        else:
-            ffmpeg_inputs.extend(["-loop", "1", "-i", str(meme_file)])
-            filter_parts.append(f"[{input_idx}:v]scale=440:-1:flags=lanczos[{m_label}]")
-            filter_parts.append(
-                f"[{last_v}][{m_label}]overlay=(W-w)/2:260:shortest=1:"
-                f"enable='between(t,{t0:.2f},{t1:.2f})'[{out_label}]"
-            )
+            if meme_file.suffix.lower() == ".gif":
+                ffmpeg_inputs.extend(["-ignore_loop", "0", "-i", str(meme_file)])
+                filter_parts.append(
+                    f"[{input_idx}:v]scale=420:-1:flags=lanczos,setpts=PTS-STARTPTS+{t0:.2f}/TB[{m_label}]"
+                )
+                filter_parts.append(
+                    f"[{last_v}][{m_label}]overlay=(W-w)/2:260:eof_action=pass:"
+                    f"enable='between(t,{t0:.2f},{t1:.2f})'[{out_label}]"
+                )
+            else:
+                ffmpeg_inputs.extend(["-loop", "1", "-i", str(meme_file)])
+                filter_parts.append(f"[{input_idx}:v]scale=440:-1:flags=lanczos[{m_label}]")
+                filter_parts.append(
+                    f"[{last_v}][{m_label}]overlay=(W-w)/2:260:shortest=1:"
+                    f"enable='between(t,{t0:.2f},{t1:.2f})'[{out_label}]"
+                )
 
-        last_v = out_label
-        input_idx += 1
+            last_v = out_label
+            input_idx += 1
 
     ass_escaped = _escape_ffmpeg_path(ass_path)
     fonts_escaped = _escape_ffmpeg_path(FONTS_DIR)
@@ -227,29 +234,33 @@ def render_final_short(
         f"[{last_v}]subtitles='{ass_escaped}':fontsdir='{fonts_escaped}'[vfinal]"
     )
 
-    # Crisp voice clarity EQ/compression + SFX cues + Shorts-optimal -13 LUFS mastering
-    audio_labels = [
-        "[0:a]highpass=f=85,acompressor=threshold=-18dB:ratio=2.5:attack=10:release=120,volume=1.05[a0]"
-    ]
-    mix_inputs = ["[a0]"]
+    # Crisp voice clarity EQ/compression + Shorts-optimal -13 LUFS mastering (SFX only if enabled)
+    voice_chain = "[0:a]highpass=f=85,acompressor=threshold=-18dB:ratio=2.5:attack=10:release=120,volume=1.05"
+    if enable_sfx:
+        audio_labels = [f"{voice_chain}[a0]"]
+        mix_inputs = ["[a0]"]
+        sfx_cues = [(c.offset_sec, sfx_map[c.name]) for c in plan.cues if c.kind == "sfx" and c.name in sfx_map]
+        if "ding" in sfx_map and actual_dur > 3.5:
+            sfx_cues.append((max(0.5, actual_dur - 3.0), sfx_map["ding"]))
 
-    sfx_cues = [(c.offset_sec, sfx_map[c.name]) for c in plan.cues if c.kind == "sfx" and c.name in sfx_map]
-    if "ding" in sfx_map and actual_dur > 3.5:
-        sfx_cues.append((max(0.5, actual_dur - 3.0), sfx_map["ding"]))
+        for idx, (offset_s, sfx_file) in enumerate(sfx_cues[:6]):
+            ffmpeg_inputs.extend(["-i", str(sfx_file)])
+            delay_ms = int(max(0, offset_s) * 1000)
+            a_lbl = f"sfx{idx}"
+            audio_labels.append(f"[{input_idx}:a]adelay={delay_ms}|{delay_ms},volume=0.55[{a_lbl}]")
+            mix_inputs.append(f"[{a_lbl}]")
+            input_idx += 1
 
-    for idx, (offset_s, sfx_file) in enumerate(sfx_cues[:6]):
-        ffmpeg_inputs.extend(["-i", str(sfx_file)])
-        delay_ms = int(max(0, offset_s) * 1000)
-        a_lbl = f"sfx{idx}"
-        audio_labels.append(f"[{input_idx}:a]adelay={delay_ms}|{delay_ms},volume=0.55[{a_lbl}]")
-        mix_inputs.append(f"[{a_lbl}]")
-        input_idx += 1
-
-    filter_parts.extend(audio_labels)
-    filter_parts.append(
-        f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:dropout_transition=2:normalize=0,"
-        "loudnorm=I=-13:TP=-1.0:LRA=9[afinal]"
-    )
+        if len(mix_inputs) > 1:
+            filter_parts.extend(audio_labels)
+            filter_parts.append(
+                f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:dropout_transition=2:normalize=0,"
+                "loudnorm=I=-13:TP=-1.0:LRA=9[afinal]"
+            )
+        else:
+            filter_parts.append(f"{voice_chain},loudnorm=I=-13:TP=-1.0:LRA=9[afinal]")
+    else:
+        filter_parts.append(f"{voice_chain},loudnorm=I=-13:TP=-1.0:LRA=9[afinal]")
 
     cmd = [
         "ffmpeg",

@@ -51,6 +51,8 @@ class Settings:
     privacy_status: str = "public"
     whisper_model: str = "small"
     region_code: str = "IN"
+    enable_memes: bool = False
+    enable_sfx: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -109,6 +111,10 @@ class Settings:
             self.whisper_model = val
         if val := config.get("region_code", "").strip():
             self.region_code = val.upper()
+        if val := config.get("enable_memes", "").strip().lower():
+            self.enable_memes = val in {"1", "true", "yes", "on"}
+        if val := config.get("enable_sfx", "").strip().lower():
+            self.enable_sfx = val in {"1", "true", "yes", "on"}
 
     def ensure_dirs(self) -> None:
         for d in (ASSETS_DIR, FONTS_DIR, SFX_DIR, MEMES_DIR, WORK_DIR):

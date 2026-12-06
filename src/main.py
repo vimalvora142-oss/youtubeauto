@@ -82,7 +82,7 @@ def run_pipeline() -> None:
             )
             print(f"Planned clip {plan.start_sec}s-{plan.end_sec}s: {plan.short_title}", flush=True)
 
-            if settings.giphy_api_key:
+            if settings.enable_memes and settings.giphy_api_key:
                 for cue in plan.cues:
                     if cue.kind == "meme" and cue.name not in meme_map:
                         gif = fetch_giphy_meme(cue.name, settings.giphy_api_key, MEMES_DIR)
@@ -111,6 +111,8 @@ def run_pipeline() -> None:
                 meme_map=meme_map,
                 work_dir=job_dir,
                 output_short_path=final_short,
+                enable_memes=settings.enable_memes,
+                enable_sfx=settings.enable_sfx,
             )
             print(f"Rendered final Short ({actual_dur:.2f}s).", flush=True)
 

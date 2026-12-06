@@ -92,6 +92,8 @@ class CorePipelineTests(unittest.TestCase):
                 "max_video_age_days": "5",
                 "font_name": "Poppins Black",
                 "privacy_status": "public",
+                "enable_memes": "false",
+                "enable_sfx": "false",
             }
         )
         self.assertEqual(s.search_queries, ["podcast hindi", "gaming clips"])
@@ -100,6 +102,8 @@ class CorePipelineTests(unittest.TestCase):
         self.assertEqual(s.max_video_age_days, 5)
         self.assertEqual(s.font_name, "Poppins Black")
         self.assertEqual(s.privacy_status, "public")
+        self.assertFalse(s.enable_memes)
+        self.assertFalse(s.enable_sfx)
 
     def test_smart_framing_decisions(self) -> None:
         # Single speaker fits cleanly inside 9:16 tracked crop (crop_w = 608 on 1920x1080)

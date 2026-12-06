@@ -41,6 +41,8 @@ DEFAULT_CONFIG_ROWS = [
     ["privacy_status", "public", "YouTube upload privacy: private, unlisted, or public"],
     ["whisper_model", "small", "Faster-Whisper model size: tiny, base, small, medium"],
     ["region_code", "IN", "YouTube trending region code (e.g. IN, US)"],
+    ["enable_memes", "false", "Overlay reaction meme stickers/GIFs (true/false)"],
+    ["enable_sfx", "false", "Mix extra sound effects & ding into audio (true/false)"],
 ]
 
 USED_VIDEOS_HEADERS = [
